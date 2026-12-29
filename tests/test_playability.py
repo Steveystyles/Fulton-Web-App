@@ -10,9 +10,26 @@ from types import SimpleNamespace
 import server
 import playability
 import daily_map_game
+import daily_challenge
 
 
 class PlayabilityTests(unittest.TestCase):
+    def test_challenge_progress_joins_daily_hub_and_league_without_removing_map(self):
+        day = "2026-09-09"
+        activities = playability.today_payload(self.conn, self.user, day)["activities"]
+        self.assertEqual({activity["id"] for activity in activities},
+                         {"wordle", "quiz", "map", "challenge"})
+        self.assertEqual(next(activity for activity in activities if activity["id"] == "challenge")["status"], "ready")
+        questions = daily_challenge.current_questions(self.conn, day)
+        question = questions[0]
+        daily_challenge.submit(self.conn, self.user, day,
+                               daily_challenge.public_id(day, question), question["answers"][0]["name"])
+        activities = playability.today_payload(self.conn, self.user, day)["activities"]
+        self.assertEqual(next(activity for activity in activities if activity["id"] == "challenge")["status"], "continue")
+        player = next(player for player in playability.league_period(self.conn, day, day) if player["id"] == self.user)
+        self.assertGreater(player["games"]["challenge"], 0)
+        self.assertIn("map", player["games"])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

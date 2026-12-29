@@ -1,6 +1,6 @@
 export type Role = "admin" | "mod" | "user";
 
-export type ActivityId = "wordle" | "quiz" | "map";
+export type ActivityId = "wordle" | "quiz" | "map" | "challenge";
 export type TodayResponse = {
   date: string; mapRoundDate: string; nextRoundAt: string;
   nextMapDates: string[];
@@ -506,6 +506,16 @@ export type DailyMapSnapSelection = DailyMapSnapOption & {
   selectedIndex?: number;
 };
 
+export type DailyChallenge = {
+  scoring: "per-answer" | "per-level"; maxScore: number; leagueScore: number;
+  questions: NonNullable<DailyChallenge["question"]>[];
+  date: string; completed: boolean; score: number;
+  levels: Array<{ title: string; required: number; points: number; earned: number; count: number; status: "active" | "available" | "locked" | "completed" | "skipped" }>;
+  question: { id: string; mode: "target" | "pool"; prompt: string; scopeNote?: string; level: number; category: "football" | "general"; required: number; accepted: string[] } | null;
+  solutions?: Array<{ level: number; prompt: string; scopeNote?: string; found: string[]; status: "completed" | "skipped"; answers: string[]; source: string; explanation?: string; sources?: Array<{ answer: string; url: string }> }>;
+  feedback?: "correct" | "incorrect" | "duplicate";
+};
+
 export type LeaderboardPlayer = {
   rank: number;
   id: number;
@@ -859,6 +869,9 @@ export const api = {
     });
   },
 
+  dailyChallenge(action?: { date: string; questionId: string; action: "answer" | "skip" | "finish"; answer?: string }) {
+    return request<DailyChallenge>("/api/daily-challenge", action ? { method: "POST", body: jsonBody(action) } : {});
+  },
   adminUsers() {
     return request<{ users: AdminUser[] }>("/api/admin/users");
   },

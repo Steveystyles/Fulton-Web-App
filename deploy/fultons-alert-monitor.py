@@ -143,6 +143,33 @@ def smart_problem(lookback_minutes: int) -> str | None:
     return None
 
 
+def challenge_problems() -> list[str]:
+    """Read aggregate coverage only, using the running container's own data mount."""
+    result = run(["docker", "exec", "fultons-quiz", "python", "-B", "-c",
+                  "import os,pathlib; p=pathlib.Path('/app/data/challenge-status.json'); "
+                  "print(p.read_text() if p.exists() else 'missing') if os.getenv('CHALLENGE_FOOTBALL_BANK')=='1' else None"])
+    if result.returncode or not result.stdout.strip():
+        return []
+    try:
+        status = json.loads(result.stdout)
+        updated = datetime.fromisoformat(status["updatedAt"])
+        days = status["freshDays"]
+        problems = []
+        if (utc_now() - updated).total_seconds() > 36 * 3600:
+            problems.append("Name as Many maintenance report is stale")
+        if days < 14:
+            problems.append("Name as Many has fewer than 14 fresh days")
+        elif days < 21:
+            problems.append("Name as Many has fewer than 21 fresh days")
+        if status["failures"] >= 2:
+            problems.append("Name as Many maintenance failed twice")
+        if status["held"]:
+            problems.append("Name as Many has questions awaiting review")
+        return problems
+    except (TypeError, KeyError, ValueError):
+        return ["Name as Many maintenance report is unavailable"]
+
+
 def collect_problems(args: argparse.Namespace) -> list[str]:
     checks = [
         container_problem("fultons-quiz", require_health=True),
@@ -156,7 +183,7 @@ def collect_problems(args: argparse.Namespace) -> list[str]:
         ),
         smart_problem(args.smart_lookback_minutes),
     ]
-    return sorted(problem for problem in checks if problem)
+    return sorted([*(problem for problem in checks if problem), *challenge_problems()])
 
 
 def validate_alert_url(value: str) -> str:

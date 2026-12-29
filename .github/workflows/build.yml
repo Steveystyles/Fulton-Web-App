@@ -75,7 +75,8 @@ jobs:
         run: >-
           docker run --rm --entrypoint python fultons-quiz:test -c
           "import server; from tools import generate_map_place_candidates_with_ai,
-          install_map_training_seed, map_clue_quality_model"
+          install_map_training_seed, map_clue_quality_model, maintain_challenge_bank, football_achievements, football_publication;
+          assert len(football_publication.bank_from_file(football_publication.LAUNCH)) >= 90"
 
   secrets:
     runs-on: ubuntu-latest
@@ -251,6 +252,8 @@ jobs:
             --env FULTONS_MIN_DB_USERS=0 \
             --env FULTONS_SEED_DEMO_USERS=0 \
             --env FULTONS_NEWS_MONITOR_ENABLED=0 \
+            --env CHALLENGE_FOOTBALL_BANK=1 \
+            --env CHALLENGE_BANK_MAINTENANCE=0 \
             --env FULTONS_DAILY_QUIZ_SCHEDULER_ENABLED=0 \
             --env FULTONS_DAILY_MAP_GAME_SCHEDULER_ENABLED=0 \
             --env FULTONS_DAILY_MAP_FUTURE_REVIEW_ENABLED=0 \
@@ -272,7 +275,7 @@ jobs:
           fi
 
           docker exec "${smoke_name}" python -c \
-            "import sqlite3; connection=sqlite3.connect('/app/data/fultons.db'); assert connection.execute('PRAGMA quick_check').fetchone()[0] == 'ok'"
+            "import sqlite3; connection=sqlite3.connect('/app/data/fultons.db'); assert connection.execute('PRAGMA quick_check').fetchone()[0] == 'ok'; assert connection.execute('SELECT COUNT(*) FROM daily_challenge_approved').fetchone()[0] >= 90"
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1

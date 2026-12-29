@@ -7,8 +7,9 @@ import type { ActivityId } from "../lib/api";
 
 const games: Array<{ id: ActivityId; href: string; label: string }> = [
   { id: "wordle", href: "/wordle", label: "Wordle" },
-  { id: "quiz", href: "/quiz", label: "Quiz" },
+  { id: "quiz", href: "/quiz", label: "Daily Quiz" },
   { id: "map", href: "/map", label: "Map" },
+  { id: "challenge", href: "/challenge", label: "Name as Many" },
 ];
 
 export function GameNavigation({ navRef }: { navRef?: Ref<HTMLElement> }) {

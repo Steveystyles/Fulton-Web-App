@@ -32,6 +32,7 @@ from xml.etree import ElementTree
 
 import daily_map_game, map_clue_editor
 import daily_quiz
+import daily_challenge
 import quiz_board
 from env_config import env_bool, env_int, env_ip_networks
 from safe_http import read_bounded_response
@@ -1228,6 +1229,10 @@ def _initialize_database_locked() -> None:
             )
             daily_quiz.initialize_database(conn)
             quiz_board.initialize_database(conn)
+            daily_challenge.initialize_database(conn)
+            if os.environ.get("CHALLENGE_FOOTBALL_BANK") == "1":
+                from tools.football_publication import install_launch
+                install_launch(conn)
             run_schema_migration(
                 conn,
                 "2026-08-16-lock-released-daily-quizzes",
@@ -5571,6 +5576,31 @@ class FultonsHandler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, playability.today_payload(conn, user["id"], today_game_date(), SERVER_TZ))
                 return
 
+            if path == "/api/daily-challenge" and method in {"GET", "POST"}:
+                day = today_game_date()
+                try:
+                    if method == "GET":
+                        result = daily_challenge.payload(conn, user["id"], day)
+                    else:
+                        payload = self.read_json()
+                        if payload.get("date") != day:
+                            self.send_error_json(409, "A new challenge is ready. Refresh to play.")
+                            return
+                        if payload.get("action") not in ("finish", "skip", "answer"):
+                            raise ValueError("Choose a valid challenge action.")
+                        if not conn.in_transaction:
+                            conn.execute("BEGIN IMMEDIATE")
+                        if payload.get("action") == "finish":
+                            result = daily_challenge.finish(conn, user["id"], day, payload.get("questionId"))
+                        elif payload.get("action") == "skip":
+                            result = daily_challenge.skip(conn, user["id"], day, payload.get("questionId"))
+                        else:
+                            result = daily_challenge.submit(conn, user["id"], day, payload.get("questionId"), payload.get("answer"))
+                    self.send_json(200, result)
+                except ValueError as error:
+                    self.send_error_json(400, str(error))
+                return
+
             if path == "/api/practice/quizzes" and method == "GET":
                 dates = [row[0] for row in conn.execute(
                     "SELECT quiz_date FROM daily_quiz_sets WHERE status = 'published' AND quiz_date < ? "
@@ -6488,6 +6518,30 @@ def run() -> None:
     start_daily_quiz_scheduler()
     start_daily_map_game_scheduler()
     start_weekly_product_summary_scheduler()
+    if (os.environ.get("CHALLENGE_FOOTBALL_BANK") == "1"
+            and os.environ.get("CHALLENGE_BANK_MAINTENANCE", "").strip() == "1"):
+        from tools.maintain_challenge_bank import (
+            DEFAULT_DATABASE, DEFAULT_QUEUE, configured_writer, maintenance_delay,
+        )
+        from tools.football_publication import maintain
+        def maintain_challenge_bank_loop() -> None:
+            while True:
+                last_error = None
+                try:
+                    last_error = maintain(DEFAULT_DATABASE, DEFAULT_QUEUE, writer)
+                    if last_error:
+                        safe_log("Daily Challenge maintenance recorded a candidate, source or provider error.")
+                except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
+                    safe_log(f"Daily Challenge bank maintenance paused: {type(error).__name__}")
+                delay = maintenance_delay(last_error)
+                if last_error and last_error.get("kind") == "service" and "quota" not in last_error["reason"]:
+                    delay = min(86400, 900 * 2 ** min(last_error.get("failures", 1) - 1, 7))
+                threading.Event().wait(delay)
+        def writer(role, prompt, schema):
+            return configured_writer("gemini")(role, prompt, schema)
+
+        threading.Thread(target=maintain_challenge_bank_loop, daemon=True,
+                         name="challenge-bank-maintenance").start()
     server = BoundedThreadingHTTPServer((SERVER_HOST, SERVER_PORT), FultonsHandler)
     safe_log(f"Fulton's Quiz server running at http://{SERVER_HOST}:{SERVER_PORT}")
     safe_log(f"SQLite database: {DB_PATH}")

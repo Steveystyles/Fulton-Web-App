@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import json
 import quiz_board
 import daily_map_game
+import daily_challenge
 
 
 def today_payload(conn, user_id, game_date, tz=timezone.utc):
@@ -42,6 +43,14 @@ def today_payload(conn, user_id, game_date, tz=timezone.utc):
     activities.append({"id": "map", "title": "Pin the place", "href": "/map",
                        "status": "completed" if complete else "continue" if any(row["revealed_hint_count"] or row["score"] is not None for row in levels) else "ready" if levels else "unavailable",
                        "score": sum(row["score"] or 0 for row in levels) if complete else None})
+    levels = conn.execute("SELECT level, status FROM daily_challenge_levels WHERE user_id=? AND game_date=?",
+                          (user_id, game_date)).fetchall()
+    answers = conn.execute("SELECT COUNT(*) FROM daily_challenge_answers WHERE user_id=? AND game_date=?",
+                           (user_id, game_date)).fetchone()[0]
+    score = daily_challenge.payload(conn, user_id, game_date)["leagueScore"] if levels or answers else None
+    activities.append({"id": "challenge", "title": "Name as Many", "href": "/challenge",
+                       "status": "completed" if len(levels) == 4 else "continue" if levels or answers else "ready",
+                       "score": score if levels or answers else None})
     tomorrow = date.fromisoformat(game_date) + timedelta(days=1)
     upcoming_map_dates = []
     cursor = date.fromisoformat(game_date)
@@ -59,7 +68,7 @@ def league_period(conn, start, end, tz=timezone.utc):
     map_start_utc = datetime.combine(date.fromisoformat(start), time(), tz).astimezone(timezone.utc).isoformat()
     map_end_utc = datetime.combine(date.fromisoformat(end) + timedelta(days=1), time(), tz).astimezone(timezone.utc).isoformat()
     players = {row["id"]: {"id": row["id"], "username": row["username"],
-               "games": {key: 0 for key in ("wordle", "quiz", "map", "football", "general")}}
+               "games": {key: 0 for key in ("wordle", "quiz", "map", "challenge", "football", "general")}}
                for row in conn.execute("SELECT id, username FROM users")}
     def add(user_id, game, units):
         if user_id in players:
@@ -82,7 +91,9 @@ def league_period(conn, start, end, tz=timezone.utc):
         "AND julianday(g.completed_at) < julianday(?) GROUP BY g.user_id, l.puzzle_id", (map_start_utc, map_end_utc)
     ):
         add(row["user_id"], "map", min(1000, max(0, row["score"] * 100)))
-    total_units = lambda player: sum(player["games"][key] for key in ("wordle", "quiz", "map"))
+    for user_id, units in daily_challenge.period_scores(conn, start, end):
+        add(user_id, "challenge", units)
+    total_units = lambda player: sum(player["games"][key] for key in ("wordle", "quiz", "map", "challenge"))
     ordered = sorted(players.values(), key=lambda player: (-total_units(player), player["username"].casefold()))
     last_score, rank = None, 0
     for index, player in enumerate(ordered):
@@ -100,6 +111,6 @@ def league_payload(conn, game_date, tz=timezone.utc):
     monday = today - timedelta(days=today.weekday())
     previous = league_period(conn, (monday - timedelta(days=7)).isoformat(), (monday - timedelta(days=1)).isoformat(), tz)
     return {"periodStart": monday.isoformat(), "periodEnd": (monday + timedelta(days=6)).isoformat(),
-            "scoringVersion": "balanced-v1", "players": league_period(conn, monday.isoformat(), game_date, tz),
+            "scoringVersion": "balanced-v2", "players": league_period(conn, monday.isoformat(), game_date, tz),
             "previousWinners": [player for player in previous if player["rank"] == 1],
             "previousPeriodEnd": (monday - timedelta(days=1)).isoformat()}

@@ -12,7 +12,7 @@ export function Header({ reviewMode = false }: { reviewMode?: boolean }) {
   const { logout, user } = useAuth();
   const { pathname } = useLocation();
   const currentGame = pathname.slice(1) as ActivityId;
-  const inGame = ["wordle", "quiz", "map"].includes(currentGame);
+  const inGame = ["wordle", "quiz", "map", "challenge"].includes(currentGame);
 
   return (
     <header className="saints-stripe-edge flex min-h-16 items-center gap-3 bg-saints-black px-4 pb-1 text-white">
