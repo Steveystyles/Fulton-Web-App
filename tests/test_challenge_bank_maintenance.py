@@ -299,7 +299,8 @@ class BankMaintenanceTests(unittest.TestCase):
         }
         with patch("tools.maintain_challenge_bank.forecast",
                    return_value={"byLevelCategory": Counter({(2, "football"): 1})}), \
-             patch("tools.maintain_challenge_bank.football_candidates", return_value=iter(())):
+             patch("tools.maintain_challenge_bank.football_candidates", return_value=iter(())), \
+             patch("tools.football_achievements.cached_page", return_value=""):
             attempted = replenish(queue, [], review_writer, 1, lambda document: None, pages=pages)
         self.assertEqual(attempted, 1)
         draft = queue["drafts"][0]
