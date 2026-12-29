@@ -12,6 +12,8 @@ services:
       FULTONS_HOST: 0.0.0.0
       FULTONS_PORT: 3000
       FULTONS_TIMEZONE: Europe/London
+      CHALLENGE_FOOTBALL_BANK: "1"
+      CHALLENGE_BANK_MAINTENANCE: "1"
       # The external proxy network on this host is 172.18.0.0/16. Only peers
       # inside that explicit boundary may supply the client IP used by throttles/audits.
       FULTONS_TRUST_PROXY_HEADERS: "1"

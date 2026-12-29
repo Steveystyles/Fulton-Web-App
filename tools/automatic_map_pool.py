@@ -1268,7 +1268,7 @@ def recoverable_story_batch(conn: sqlite3.Connection, output_dir: Path) -> dict 
     """Recover an untried, source-and-route-checked card from a recent report."""
     root = output_dir.resolve()
     cutoff = (now() - timedelta(days=2)).isoformat()
-    superseded: set[str] = set()
+    superseded: set[Path] = set()
     for detail_text, in conn.execute(
         "SELECT detail FROM automatic_map_runs WHERE status IN ('added','failed') "
         "AND started_at>? ORDER BY started_at DESC LIMIT 40", (cutoff,)
@@ -1284,8 +1284,8 @@ def recoverable_story_batch(conn: sqlite3.Connection, output_dir: Path) -> dict 
             report = json.loads(path.read_text(encoding='utf-8'))
             parent = report.get('resumed_from')
             if isinstance(parent, str):
-                superseded.add(parent)
-            if str(path) in superseded:
+                superseded.add(Path(parent).resolve())
+            if path in superseded:
                 continue
             cards = report.get('candidate_cards')
             resolved = report.get('resolved_candidates')
@@ -1332,7 +1332,7 @@ def recoverable_source_batch(conn: sqlite3.Connection, output_dir: Path) -> dict
     # The provider can legitimately request 48 hours plus the scheduler's
     # five-second safety margin, so a two-day cutoff loses valid snapshots.
     cutoff = (now() - timedelta(days=3)).isoformat()
-    superseded: set[str] = set()
+    superseded: set[Path] = set()
     for status, detail_text in conn.execute(
         "SELECT status,detail FROM automatic_map_runs WHERE status IN ('added','failed') "
         'AND started_at>? ORDER BY started_at DESC LIMIT 40', (cutoff,)
@@ -1348,8 +1348,8 @@ def recoverable_source_batch(conn: sqlite3.Connection, output_dir: Path) -> dict
             report = json.loads(path.read_text(encoding='utf-8'))
             parent = report.get('resumed_sources_from')
             if isinstance(parent, str):
-                superseded.add(parent)
-            if str(path) in superseded or status != 'failed' or report.get('status') != 'failed':
+                superseded.add(Path(parent).resolve())
+            if path in superseded or status != 'failed' or report.get('status') != 'failed':
                 continue
             if not any(detail.get(key) is True for key in (
                     'provider_unavailable', 'rate_limited', 'quota_limited')):
@@ -1361,7 +1361,7 @@ def recoverable_source_batch(conn: sqlite3.Connection, output_dir: Path) -> dict
                                and isinstance(item.get('page'), dict)
                                and isinstance(item.get('passages'), list) for item in targets)):
                 continue
-            return {**report, 'report_path': str(path)}
+            return {**report, 'report_path': report_name}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return None

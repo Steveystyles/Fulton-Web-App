@@ -2,6 +2,8 @@
   "schema_version": 1,
   "bandit_version": "1.9.4",
   "scanned_files": [
+    "daily_challenge.py",
+    "daily_challenge_bank.py",
     "daily_map_game.py",
     "daily_quiz.py",
     "deploy/backup-retention.py",
@@ -22,17 +24,24 @@
     "safe_http.py",
     "server.py",
     "tools/__init__.py",
+    "tools/activate_builtin_difficulty.py",
     "tools/automatic_map_pool.py",
     "tools/build_map_clue_quality_model.py",
     "tools/build_map_learning_profile.py",
     "tools/build_map_selector_model.py",
     "tools/build_map_selector_profile.py",
     "tools/build_quiz_learning_profile.py",
+    "tools/challenge_difficulty.py",
+    "tools/champions_final_scorers_pool.py",
     "tools/check_bandit_baseline.py",
     "tools/consolidate_training_data.py",
     "tools/controlled_map_round.py",
     "tools/correct_map_queue.py",
+    "tools/discover_football_facts.py",
+    "tools/discover_football_lists.py",
     "tools/discover_map_places.py",
+    "tools/discovery_evidence.py",
+    "tools/draft_daily_challenge.py",
     "tools/evaluate_quiz_candidate_pipeline.py",
     "tools/evaluate_quiz_generator.py",
     "tools/export_map_clue_review_training_data.py",
@@ -40,6 +49,12 @@
     "tools/export_map_place_review_batch.py",
     "tools/export_quiz_training_data.py",
     "tools/export_reviewed_football_training_data.py",
+    "tools/football_achievements.py",
+    "tools/football_archive.py",
+    "tools/football_facts.py",
+    "tools/football_publication.py",
+    "tools/football_results.py",
+    "tools/general_records.py",
     "tools/generate_ai_daily_map_round.py",
     "tools/generate_ai_map_review_batch.py",
     "tools/generate_daily_quiz.py",
@@ -47,6 +62,9 @@
     "tools/import_map_place_bank.py",
     "tools/install_map_reviewed_fallbacks.py",
     "tools/install_map_training_seed.py",
+    "tools/maintain_challenge_bank.py",
+    "tools/maintain_discovery_bank.py",
+    "tools/maintain_list_research.py",
     "tools/map_clue_failure_log.py",
     "tools/map_clue_quality_model.py",
     "tools/map_geocoding.py",
@@ -56,13 +74,28 @@
     "tools/openai_map_clue_finetune.py",
     "tools/openai_quiz_finetune.py",
     "tools/preview_ai_map_round.py",
+    "tools/preview_builtin_difficulty.py",
+    "tools/reassess_builtin_bank.py",
+    "tools/reassess_challenge_difficulty.py",
     "tools/recover_map_review_feedback.py",
     "tools/refresh_map_learning_profile.py",
     "tools/refresh_quiz_learning_profile.py",
     "tools/report_quiz_learning_impact.py",
+    "tools/research_list_evidence.py",
+    "tools/resolve_discovery.py",
+    "tools/resolve_list_research.py",
+    "tools/review_builtin_difficulty.py",
+    "tools/review_discovery_candidate.py",
+    "tools/review_list_evidence.py",
+    "tools/review_list_research.py",
     "tools/review_map_queue.py",
     "tools/rewrite_map_clues_with_ai.py",
+    "tools/search_football_sources.py",
+    "tools/single_football_records.py",
+    "tools/source_list_drafting.py",
     "tools/training_data_store.py",
+    "tools/trial_list_discovery.py",
+    "tools/young_world_cup_pool.py",
     "wordle_game.py"
   ],
   "findings": [
@@ -410,13 +443,13 @@
       "issue_confidence": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
       "cwe_id": 89,
-      "line_number": 757,
+      "line_number": 758,
       "line_range": [
-        757
+        758
       ],
       "col_offset": 35,
       "end_col_offset": 65,
-      "code_sha256": "f3ff3ada47989ce64fc44fcd1aef15b38cd486b1919236aa98d5276798587dda"
+      "code_sha256": "06bd0fa7ff95389fdfabff1ca5b684fb3d87927e4ce6a36d6459f3b1e15cef9b"
     },
     {
       "filename": "server.py",
@@ -426,19 +459,19 @@
       "issue_confidence": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
       "cwe_id": 89,
-      "line_number": 1802,
+      "line_number": 1807,
       "line_range": [
-        1802,
-        1803,
-        1804,
-        1805,
-        1806,
         1807,
-        1808
+        1808,
+        1809,
+        1810,
+        1811,
+        1812,
+        1813
       ],
       "col_offset": 12,
       "end_col_offset": 14,
-      "code_sha256": "fa6a45c830d340f29f8568b859ed3a1c62208f1bef52020c03592a0fef3a30c8"
+      "code_sha256": "f1e08a473318f654926fe40feb01f8955c6d23e22aa11dc570fd894a01c4e017"
     },
     {
       "filename": "server.py",
@@ -448,13 +481,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
       "cwe_id": 22,
-      "line_number": 2432,
+      "line_number": 2437,
       "line_range": [
-        2432
+        2437
       ],
       "col_offset": 13,
       "end_col_offset": 66,
-      "code_sha256": "71cae604d5bca394378ebe3e06b39098b8224101112f3c477e90aa46c71c6912"
+      "code_sha256": "16f735a7b5123b7288ee0d360b8b23d15f47e6b831e32c1a75af069456c6250d"
     },
     {
       "filename": "server.py",
@@ -464,13 +497,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
       "cwe_id": 22,
-      "line_number": 2533,
+      "line_number": 2538,
       "line_range": [
-        2533
+        2538
       ],
       "col_offset": 9,
       "end_col_offset": 73,
-      "code_sha256": "f7bc2f0e2c35e28a55afbe7cf5816c7d99e1332f9fe9c08ff3253ed30ee725f5"
+      "code_sha256": "78a93919c86af7574ddf753afbc66ee02ee80aed376349e2c6a31fd565454323"
     },
     {
       "filename": "server.py",
@@ -480,19 +513,19 @@
       "issue_confidence": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
       "cwe_id": 89,
-      "line_number": 3429,
+      "line_number": 3434,
       "line_range": [
-        3429,
-        3430,
-        3431,
-        3432,
-        3433,
         3434,
-        3435
+        3435,
+        3436,
+        3437,
+        3438,
+        3439,
+        3440
       ],
       "col_offset": 12,
       "end_col_offset": 8,
-      "code_sha256": "e709e135f4be2072621ea7bdc6a74eca32d7d1bb346659f56ce2fe6eed65c410"
+      "code_sha256": "ac5ded052c7dd30dd644e6a7420ab353f32ca3aa8d16d05f7b3924786b9bda7f"
     },
     {
       "filename": "server.py",
@@ -502,13 +535,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
       "cwe_id": 22,
-      "line_number": 3690,
+      "line_number": 3695,
       "line_range": [
-        3690
+        3695
       ],
       "col_offset": 9,
       "end_col_offset": 37,
-      "code_sha256": "4619f863534de44a67498c33f283ebd19c6f53b4fe852e1d392ff546d7da7916"
+      "code_sha256": "83c3b88d920847a332e529112d2dd2cc95b00a4cfc227726fdd10d6d030137f2"
     },
     {
       "filename": "server.py",
@@ -518,13 +551,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Using xml.etree.ElementTree.fromstring to parse untrusted XML data is known to be vulnerable to XML attacks. Replace xml.etree.ElementTree.fromstring with its defusedxml equivalent function or make sure defusedxml.defuse_stdlib() is called",
       "cwe_id": 20,
-      "line_number": 3697,
+      "line_number": 3702,
       "line_range": [
-        3697
+        3702
       ],
       "col_offset": 11,
       "end_col_offset": 42,
-      "code_sha256": "1aee18b28f85d8166ceefbf4bcac0d7d1d8ab11a281c5ecd60b1006edc3cf4ce"
+      "code_sha256": "a226f413de9d27e26d75310cab7723b54d5b732c178c504d731a85214d028d72"
     },
     {
       "filename": "tools/export_reviewed_football_training_data.py",

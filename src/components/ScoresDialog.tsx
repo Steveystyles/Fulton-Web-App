@@ -5,7 +5,7 @@ import { api, type ActivityId, type LeagueResponse } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
 type ScoreFilter = ActivityId | "all";
-const labels: Record<ScoreFilter, string> = { all: "Overall", wordle: "Wordle", quiz: "Quiz", map: "Map" };
+const labels: Record<ScoreFilter, string> = { all: "Overall", wordle: "Wordle", quiz: "Quiz", map: "Map", challenge: "Name as Many" };
 
 export function ScoresDialog({ currentGame }: { currentGame?: ActivityId }) {
   const [open, setOpen] = useState(false);

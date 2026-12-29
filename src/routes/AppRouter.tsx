@@ -18,6 +18,7 @@ const LocalOps = lazy(() =>
 const MapGame = lazy(() =>
   import("../pages/MapGame").then((module) => ({ default: module.MapGame })),
 );
+const DailyChallenge = lazy(() => import("../pages/DailyChallenge").then((module) => ({ default: module.DailyChallengePage })));
 const Quiz = lazy(() => import("../pages/Quiz").then((module) => ({ default: module.Quiz })));
 const Wordle = lazy(() => import("../pages/Wordle").then((module) => ({ default: module.Wordle })));
 
@@ -45,7 +46,7 @@ function AppFrame({
   const headerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const wide = ["/", "/map", "/quiz", "/scores", "/scores/history"].includes(pathname);
-  const gameRoute = ["/wordle", "/quiz", "/map"].includes(pathname);
+  const gameRoute = ["/wordle", "/quiz", "/map", "/challenge"].includes(pathname);
   useEffect(() => {
     const frame = frameRef.current;
     const header = headerRef.current;
@@ -202,6 +203,7 @@ export function AppRouter() {
             }
           />
           <Route path="/facts" element={<Navigate to="/map" replace />} />
+          <Route path="/challenge" element={<AppFrame compact><DailyChallenge /></AppFrame>} />
           <Route
             path="/account"
             element={
