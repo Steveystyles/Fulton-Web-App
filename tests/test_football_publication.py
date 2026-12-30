@@ -25,14 +25,21 @@ class FootballPublicationTests(unittest.TestCase):
         self.assertEqual(publication.install_launch(self.db), 120)
         self.assertEqual(publication.install_launch(self.db), 0)
         questions = game.approved_questions(self.db)
-        self.assertEqual(publication.fresh_counts(questions, {}), {0: 40, 2: 40, 3: 40})
+        self.assertEqual(publication.fresh_counts(questions, {}), {0: 40, 2: 80})
+        former_expert = {q["id"] for q in questions if q["level"] == 3}
+        played_expert = set()
+        player_days = []
         recent = {}
         start = date(2026, 12, 29)
         for offset in range(100):
             day = (start + timedelta(days=offset)).isoformat()
             items = game.select_questions(day, recent, questions, builtins=[])
-            self.assertEqual([item["level"] for item in items], [0, 1, 2])
-            self.assertEqual(len({game.topic_family(item["topic"]) for item in items}), 3)
+            self.assertEqual([item["level"] for item in items], [0, 1])
+            self.assertEqual(len({game.topic_family(item["topic"]) for item in items}), 2)
+            if items[1]["id"] in former_expert:
+                played_expert.add(items[1]["id"])
+            if game.player_record(items[1]):
+                player_days.append(offset)
             self.assertLessEqual(sum(map(game.cup_winners, items)), 1)
             for item in items:
                 if item.get("format") == "single" and "last-single" in recent:
@@ -42,6 +49,8 @@ class FootballPublicationTests(unittest.TestCase):
                         self.assertGreaterEqual(offset, 40)
                         self.assertGreaterEqual((date.fromisoformat(day) - date.fromisoformat(recent[key])).days, 30)
             game.remember_round(recent, day, items)
+        self.assertEqual(played_expert, former_expert)
+        self.assertGreaterEqual(sum(day < 40 for day in player_days), 5)
 
     def test_launch_rolls_back_on_conflicting_id(self):
         item = publication.bank_from_file(publication.LAUNCH)[-1]["question"]
@@ -87,7 +96,7 @@ class FootballPublicationTests(unittest.TestCase):
                 return {"items": [{"id": "1", "prompt": item["prompt"]}]}
             if len(calls) == 3:
                 return {"items": [{"id": "1", "passed": True, "reason": "The scores match."}]}
-            return {"items": [{"id": "1", "level": "Expert", "reason": "An obscure league draw."}]}
+            return {"items": [{"id": "1", "level": "Hard", "reason": "An obscure league draw."}]}
 
         with patch.object(publication, "next_batch", return_value=[item]), \
                 patch.object(archive, "pages_for", return_value=page), \

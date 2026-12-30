@@ -4,9 +4,9 @@ Play Name as Many at `/challenge` and the Daily Quiz at `/quiz`.
 
 ## Playing and scoring
 
-- Each UK calendar day has three independent football questions, one each at Easy, Hard and Expert. The heading gives the subject and the line beneath gives the season, dates or other boundaries. An occasional Expert question asks for a single verified record holder.
-- Difficulty reflects how familiar the achievement is to football fans. Former Medium questions now play as Easy.
-- Each distinct answer earns 1 point on Easy, 2 on Hard or 3 on Expert. Divide the total earned by the total available across the three lists and multiply by 10 for the league score. Round once to the nearest hundredth.
+- Each UK calendar day has two independent football questions, one Easy and one Hard. The heading gives the subject and the line beneath gives the season, dates or other boundaries. An occasional Hard question asks for a single verified record holder.
+- Difficulty reflects how familiar the achievement is to football fans. Former Medium questions play as Easy and former Expert questions play as Hard.
+- Each distinct answer earns 1 point on Easy or 2 on Hard. Divide the total earned by the total available across both lists and multiply by 10 for the league score. Round once to the nearest hundredth.
 - Play in any order. Switching levels keeps progress and does not reveal any answers. Correct answers save immediately, including partial scores. Aliases count once. Guess as often as you like until midnight UK time.
 - Finding the whole list closes the level. Finish & Reveal closes it early after confirmation and keeps the points earned. Only closed levels reveal answers and sources.
 - Existing snapshots keep the scoring and level order they started with.
@@ -15,9 +15,9 @@ The separate Daily Quiz at `/quiz` offers six cards. Pick four to play. The loca
 
 ## Question selection
 
-The server stores one shared snapshot per date. Each player's progress is private. The selector prioritises unused lists, uses three different football topics, allows at most one cup-winners list a day and spaces unique records at least seven days apart. When fresh combinations run short, it favours the least recently used verified lists with a gap of at least 30 days.
+The server stores one shared snapshot per date. Each player's progress is private. The selector prioritises unused lists, uses two different football topics, allows at most one cup-winners list a day and spaces unique records at least seven days apart. It gives Hard player records priority after a week without one. When fresh combinations run short, it favours the least recently used verified lists with a gap of at least 30 days.
 
-Production enables `CHALLENGE_FOOTBALL_BANK=1` and `CHALLENGE_BANK_MAINTENANCE=1` in Compose. At startup, the app validates and installs `deploy/name-as-many.json` in one transaction. The release contains 40 questions per level. The worker checks coverage at startup and every 24 hours, aiming for 30 fresh days plus a ten-day reserve. The game draws from SQLite even during a provider outage.
+Production enables `CHALLENGE_FOOTBALL_BANK=1` and `CHALLENGE_BANK_MAINTENANCE=1` in Compose. At startup, the app validates and installs `deploy/name-as-many.json` in one transaction. The release contains 40 Easy and 80 Hard questions. The worker checks coverage at startup and every 24 hours, aiming for 30 fresh days plus a ten-day reserve. The game draws from SQLite even during a provider outage.
 
 The worker uses complete results from football-data.co.uk and OpenFootball. It reconstructs the answers, asks Gemini for concise wording, then runs separate accuracy and difficulty checks. It rebuilds the list from the source again before publication. Only matching, distinct multi-answer lists with passing checks can publish automatically. Unique records and uncertain drafts require human review. Check `data/challenge-status.json` for the forecast, approvals and failures, and `data/challenge-review-queue.json` for held items. The home server monitor alerts below 21 and 14 fresh days, after two consecutive failures, for held items and for a stale report.
 
@@ -41,12 +41,12 @@ Use `--variety` for all five core topics at a level. Use `--competition` for a s
 
 ```powershell
 python -m tools.draft_daily_challenge generate --category football --level easy --variety --output data/variety-easy.json
-python -m tools.draft_daily_challenge generate --category football --level expert --competition premier-substitute-hat-tricks --output data/expert-substitutes.json
+python -m tools.draft_daily_challenge generate --category football --level hard --competition premier-substitute-hat-tricks --output data/hard-substitutes.json
 ```
 
 For general knowledge, the tool searches Wikipedia articles and their references first. If the search is unavailable or no HTTPS result mentions the answer, it falls back to Bing. A name match alone does not establish the claim. Check the linked pages against the question and its full answer list before approval.
 
-Run the trial from the app directory to try five football drafts at each of the three levels. The trial covers tournament results, first winners, player records and specialist achievements. The passing report requires a successful source check, a passing critic and a suitable difficulty. A single final with two teams is excluded.
+Run the trial from the app directory to try five football drafts at each of the two levels. The trial covers tournament results, first winners, player records and specialist achievements. The passing report requires a successful source check, a passing critic and a suitable difficulty. A single final with two teams is excluded.
 
 ```powershell
 python -m tools.draft_daily_challenge trial --output data/football-trial.json
@@ -86,7 +86,7 @@ The queue is `data/challenge-review-queue.json`. The `review` command writes `da
 
 For a local preview of the packaged launch bank, set `CHALLENGE_FOOTBALL_BANK=1` and run the preview server with a temporary database. The manual review tools can run separately with their own queue and database paths.
 
-The broad single-answer discovery experiment is paused and its earlier review queue is retained as research. The regular worker may draft an occasional Expert-only unique-answer question from a bounded, source-checked record; it also drafts lists. Two experimental list sources add AI-worded questions to the review queue: under-19 World Cup scorers through 2022 are reconstructed from a ranked table with a 19-year-old boundary, and repeat Champions League final scorers through 2025/26 are checked against a nine-player source snapshot cross-checked with UEFA. Both recheck their source during verification and checkpoint AI stages after provider failures. A person must check completeness and independent sources. Neither imports automatically. A separate experimental research stage searches a bounded football-publisher index and allowed public references, screens up to six sources per pass for dated lists or named player sections, then asks AI to propose a question and identify an answer in each list item. Named sections are restricted to a recognised article body and checked against any explicit player count in the headline; these checks do not prove completeness. It stores results in `data/challenge-list-research.json` and `data/challenge-list-research.md`, separate from the importable queue. It requires human verification of scope and completeness even when its AI critic passes. It cannot import a question. A separate human review workflow can prepare a draft for the normal review queue, as described below.
+The broad single-answer discovery experiment is paused and its earlier review queue is retained as research. Manual review can prepare an occasional Hard unique-answer question from a bounded, source-checked record. Two experimental list sources add AI-worded questions to the review queue: under-19 World Cup scorers through 2022 are reconstructed from a ranked table with a 19-year-old boundary, and repeat Champions League final scorers through 2025/26 are checked against a nine-player source snapshot cross-checked with UEFA. Both recheck their source during verification and checkpoint AI stages after provider failures. A person must check completeness and independent sources. Neither imports automatically. A separate experimental research stage searches a bounded football-publisher index and allowed public references, screens up to six sources per pass for dated lists or named player sections, then asks AI to propose a question and identify an answer in each list item. Named sections are restricted to a recognised article body and checked against any explicit player count in the headline; these checks do not prove completeness. It stores results in `data/challenge-list-research.json` and `data/challenge-list-research.md`, separate from the importable queue. It requires human verification of scope and completeness even when its AI critic passes. It cannot import a question. A separate human review workflow can prepare a draft for the normal review queue, as described below.
 
 
 

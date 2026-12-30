@@ -17,7 +17,7 @@ async function run() {
   try {
     const lines = readline.createInterface({ input: child.stdout });
     const { port, items } = JSON.parse((await lines[Symbol.asyncIterator]().next()).value);
-    assert.equal(items.filter(q => q.category === "football").length, 3);
+    assert.equal(items.filter(q => q.category === "football").length, 2);
     if (process.argv[2]) assert.equal(items.filter(q => q.id.startsWith("ai-")).length, items.length);
     console.log(items.map(q => [q.id, q.required]));
     const base = "http://127.0.0.1:" + port;
@@ -60,7 +60,7 @@ async function run() {
         await input.waitFor();
         const choose = title => page.getByRole("button", {name:new RegExp("^"+title)}).click();
         const last = items.length - 1;
-        await page.getByRole("button", {name: /^(Hard|Expert)/}).last().click();
+        await choose("Hard");
         await page.getByText(items[last].prompt, {exact:true}).waitFor();
         const opened = await guess(items[last].answers[0].name);
         assert.equal(opened.score, last + 1);
@@ -83,7 +83,7 @@ async function run() {
             const state = await guess(a.aliases[0] || a.name);
             assert.equal(state.feedback, "correct");
             if (j === 0 && i === 0) {
-              assert.equal(state.solutions, undefined);
+              assert.deepEqual(state.solutions?.map(s => s.level) ?? [], items[last].required === 1 ? [last] : []);
               assert.equal((await guess(a.name)).feedback, "duplicate");
               await page.reload();
               await page.getByText(a.name, {exact:true}).waitFor();
@@ -97,13 +97,15 @@ async function run() {
             await page.getByText("Missed", {exact:true}).first().waitFor();
             if (i === 0) {
               await page.getByText(item.answers[count].name, {exact:false}).first().waitFor();
-              await choose("Hard");
-              assert.equal(await page.getByText("Missed", {exact:true}).count(), 0);
-              await choose("Easy");
-              await page.getByText("Missed", {exact:true}).waitFor();
+              if (items[last].required > 1) {
+                await choose("Hard");
+                assert.equal(await page.getByText("Missed", {exact:true}).count(), 0);
+                await choose("Easy");
+                await page.getByText("Missed", {exact:true}).waitFor();
+              }
             }
           }
-          if (i < last) await page.getByRole("button", {name:/^Continue to /}).click();
+          if (i < last && items[last].required > 1) await page.getByRole("button", {name:/^Continue to /}).click();
         }
         await page.getByText("Challenge finished", {exact:true}).waitFor();
         const score = (Math.round(1000 * raw / maximum) / 100).toFixed(2);

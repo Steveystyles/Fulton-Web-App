@@ -51,8 +51,8 @@ class BuiltInActivationTests(unittest.TestCase):
         with patch.dict("os.environ", {"CHALLENGE_REVIEWED_BUILTINS": "1"}):
             self.assertEqual(challenge.current_questions(self.db, "2026-12-21"), old)
             new = challenge.current_questions(self.db, "2026-12-22")
-        self.assertEqual([q["level"] for q in new], [0, 1, 2])
-        self.assertTrue(all(q["level"] == max(0, 2 - int(q["id"][0])) for q in new))
+        self.assertEqual([q["level"] for q in new], [0, 1])
+        self.assertTrue(all(q["level"] == int(int(q["id"][0]) < 2) for q in new))
 
     def test_insufficient_or_tampered_decisions_are_not_partially_stored(self):
         with self.assertRaises(ValueError):

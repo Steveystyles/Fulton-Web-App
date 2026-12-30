@@ -148,6 +148,7 @@ def candidate_excerpts(passages):
 def discover(source_id, page, request, checkpoint=lambda candidate: None, *, previous=(), source_url=None,
              target_level=None):
     source = resolve_source(source_id, source_url)
+    target_level = play_label(target_level)
     if target_level is not None and target_level not in LEVELS:
         raise ValueError("Unknown requested difficulty.")
     passages = source_passages(page)
@@ -173,7 +174,7 @@ def discover(source_id, page, request, checkpoint=lambda candidate: None, *, pre
         + ("\nPublisher's article date: " + source_date + ". An as-of claim must not be later than that date."
            if source_date else "\nNo reliable publisher date is available; do not make an as-of claim.")
         + ("\nAim for " + target_level + " difficulty for a UK football quiz player; "
-           "expert questions need specialist knowledge, not simply fewer possible answers. "
+           "Hard questions may need specialist knowledge. Consider how familiar the achievement is. "
            "Do not invent facts or force a difficulty the source cannot support."
            if target_level else ""))
     def source_options(indices):

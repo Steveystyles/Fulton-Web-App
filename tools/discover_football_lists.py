@@ -333,6 +333,7 @@ def validate_question(raw, groups, source_date):
 
 
 def discover(page, source, request, checkpoint=lambda value: None, *, previous=None, target_level=None):
+    target_level = play_label(target_level)
     if target_level is not None and target_level not in LEVELS:
         raise ValueError('Unknown requested difficulty.')
     groups = source_lists(page)

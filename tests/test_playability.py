@@ -29,6 +29,10 @@ class PlayabilityTests(unittest.TestCase):
         player = next(player for player in playability.league_period(self.conn, day, day) if player["id"] == self.user)
         self.assertGreater(player["games"]["challenge"], 0)
         self.assertIn("map", player["games"])
+        for item in questions:
+            daily_challenge.finish(self.conn, self.user, day, daily_challenge.public_id(day, item))
+        activities = playability.today_payload(self.conn, self.user, day)["activities"]
+        self.assertEqual(next(activity for activity in activities if activity["id"] == "challenge")["status"], "completed")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

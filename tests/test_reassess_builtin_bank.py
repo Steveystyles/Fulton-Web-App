@@ -24,8 +24,8 @@ class BuiltInReassessmentTests(unittest.TestCase):
                     question = item(f"{level}-{category}-{index}", level)
                     question["category"] = category
                     questions.append(question)
-        first = balanced_order(questions)[:6]
-        self.assertEqual(len({(q["level"], q["category"]) for q in first}), 6)
+        first = balanced_order(questions)[:4]
+        self.assertEqual(len({(q["level"], q["category"]) for q in first}), 4)
         self.assertEqual(len(balanced_order(questions)), len(questions))
 
     def test_checkpoint_resume_and_changed_question_gets_new_assessment(self):

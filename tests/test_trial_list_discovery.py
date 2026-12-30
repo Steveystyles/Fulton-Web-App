@@ -29,11 +29,11 @@ class ListTrialTests(unittest.TestCase):
     def test_requested_difficulty_does_not_override_independent_assessment(self):
         candidate = make_candidate(0, 'Expert', requested='Easy')
         self.assertEqual(candidate['requestedLevel'], 'Easy')
-        self.assertEqual(candidate['difficultyAssessment']['level'], 'Expert')
-        self.assertEqual(counts_for(preliminary({'candidates': [candidate]}))['Expert'], 1)
+        self.assertEqual(candidate['difficultyAssessment']['level'], 'Hard')
+        self.assertEqual(counts_for(preliminary({'candidates': [candidate]}))['Hard'], 1)
 
     def test_resume_groups_by_assessed_level_and_never_imports(self):
-        levels = ['Expert', 'Medium', 'Hard']
+        levels = ['Expert', 'Medium']
         targets = []
         def fake_maintain(path, request, *, max_pending, target_level):
             targets.append(target_level)
@@ -43,19 +43,19 @@ class ListTrialTests(unittest.TestCase):
             save_json(path, data)
             return None
         with tempfile.TemporaryDirectory() as directory:
-            partial = run(directory, writer, max_attempts=2, per_level=1, maintain_fn=fake_maintain)
+            partial = run(directory, writer, max_attempts=1, per_level=1, maintain_fn=fake_maintain)
             self.assertEqual(partial['stopReason'], 'attempt-limit')
-            self.assertEqual(partial['counts'], {'Easy': 1, 'Hard': 0, 'Expert': 1})
+            self.assertEqual(partial['counts'], {'Easy': 0, 'Hard': 1})
             complete = run(directory, writer, max_attempts=5, per_level=1, maintain_fn=fake_maintain)
             self.assertEqual(complete['stopReason'], 'preliminary-targets-met')
-            self.assertEqual(complete['attemptsTotal'], 3)
+            self.assertEqual(complete['attemptsTotal'], 2)
             self.assertTrue(complete['needsHumanVerification'])
             self.assertFalse(complete['imported'])
             self.assertFalse((Path(directory) / 'fultons.db').exists())
             report = (Path(directory) / 'trial-review.md').read_text(encoding='utf-8')
             self.assertIn('AI critique only', report)
-            self.assertIn('## Expert (1/1)', report)
-            self.assertEqual(len(targets), 3)
+            self.assertIn('## Hard (1/1)', report)
+            self.assertEqual(len(targets), 2)
 
     def test_quota_stops_and_preserves_model_checkpoint(self):
         def interrupted(path, request, *, max_pending, target_level):

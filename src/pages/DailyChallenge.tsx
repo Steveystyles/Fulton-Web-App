@@ -76,7 +76,7 @@ export function DailyChallengePage() {
     return <article key={index} className="space-y-2 rounded-2xl border border-slate-200 p-4">
       <div className="flex justify-between text-sm font-black">
         <span>{game.levels[index].title} · {solution.found.length}/{solution.answers.length} found</span>
-        <span>{game.levels[index].earned} pts</span>
+        <span>{game.levels[index].earned} {game.levels[index].earned === 1 ? "pt" : "pts"}</span>
       </div>
       <div>
         <h3 className="text-balance text-lg font-black leading-snug">{solution.prompt}</h3>
@@ -133,7 +133,7 @@ export function DailyChallengePage() {
       </div>
       {pool && <div className="space-y-1">
         <p className="flex justify-between text-sm font-bold"><span>{question.accepted.length} of {question.required} found</span>
-          <span>{game.levels[question.level].earned} pts</span></p>
+          <span>{game.levels[question.level].earned} {game.levels[question.level].earned === 1 ? "pt" : "pts"}</span></p>
         <progress className="block h-2 w-full accent-emerald-700" aria-label="Answers found" value={question.accepted.length} max={question.required} />
       </div>}
       <form onSubmit={submit} className="space-y-3">

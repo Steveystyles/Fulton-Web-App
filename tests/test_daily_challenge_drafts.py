@@ -293,10 +293,10 @@ class ChallengeDraftTests(unittest.TestCase):
         with patch("tools.draft_daily_challenge.make_draft", side_effect=draft):
             result = run_football_trial(self.request, self.search, lambda doc: checkpoints.append(len(doc["drafts"])))
         self.assertEqual(calls, [(level, "football") for level in daily_challenge.ACTIVE_TIERS for _ in range(5)])
-        self.assertEqual(result["summary"]["passed"], 14)
+        self.assertEqual(result["summary"]["passed"], 9)
         self.assertEqual(result["summary"]["rejected"], 1)
         self.assertFalse(result["summary"]["aborted"])
-        self.assertEqual(checkpoints[-1], 15)
+        self.assertEqual(checkpoints[-1], 10)
 
     def test_trial_stops_on_service_failure_and_keeps_partial_results(self):
         first = {"question": {"prompt": "First question"}, "critique": {"passed": True}}
@@ -312,7 +312,7 @@ class ChallengeDraftTests(unittest.TestCase):
         with patch("tools.draft_daily_challenge.make_draft", return_value=duplicate):
             result = run_football_trial(self.request, self.search, lambda doc: None)
         self.assertEqual(result["summary"]["passed"], 1)
-        self.assertEqual(result["summary"]["rejected"], 14)
+        self.assertEqual(result["summary"]["rejected"], 9)
 
 
 if __name__ == "__main__":

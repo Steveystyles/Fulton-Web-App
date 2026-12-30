@@ -47,10 +47,10 @@ def today_payload(conn, user_id, game_date, tz=timezone.utc):
                           (user_id, game_date)).fetchall()
     answers = conn.execute("SELECT COUNT(*) FROM daily_challenge_answers WHERE user_id=? AND game_date=?",
                            (user_id, game_date)).fetchone()[0]
-    score = daily_challenge.payload(conn, user_id, game_date)["leagueScore"] if levels or answers else None
+    challenge = daily_challenge.payload(conn, user_id, game_date) if levels or answers else None
     activities.append({"id": "challenge", "title": "Name as Many", "href": "/challenge",
-                       "status": "completed" if len(levels) == 4 else "continue" if levels or answers else "ready",
-                       "score": score if levels or answers else None})
+                       "status": "completed" if challenge and challenge["completed"] else "continue" if challenge else "ready",
+                       "score": challenge["leagueScore"] if challenge else None})
     tomorrow = date.fromisoformat(game_date) + timedelta(days=1)
     upcoming_map_dates = []
     cursor = date.fromisoformat(game_date)
