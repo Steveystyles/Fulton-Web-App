@@ -21,7 +21,7 @@ class DailyChallengeTests(unittest.TestCase):
 
     def test_same_daily_questions_and_private_progress(self):
         first = challenge.payload(self.db, 1, self.day)
-        self.assertEqual([level["title"] for level in first["levels"]], ["Easy", "Hard", "Expert"])
+        self.assertEqual([level["title"] for level in first["levels"]], ["Easy", "Hard"])
         second = challenge.payload(self.db, 2, self.day)
         self.assertEqual(first["question"], second["question"])
         self.assertNotIn("answers", first["question"])
@@ -77,9 +77,9 @@ class DailyChallengeTests(unittest.TestCase):
         from tools.football_achievements import reference
         items = challenge.select_questions(self.day, {})
         record = reference("premier-substitute-hat-tricks")
-        items[2] = dict(record, id="ai-" + record["id"], level=2, scoring="per-answer")
+        items[1] = dict(record, id="ai-" + record["id"], level=1, scoring="per-answer")
         self.db.execute("INSERT INTO daily_challenge_days VALUES (?,?)", (self.day, json.dumps(items)))
-        question = challenge.payload(self.db, 1, self.day)["questions"][2]
+        question = challenge.payload(self.db, 1, self.day)["questions"][1]
         self.assertEqual(question["prompt"], "Substitutes who scored a Premier League hat-trick")
         self.assertEqual(question["scopeNote"], "1992–93 to 2022–23")
         result = challenge.finish(self.db, 1, self.day, question["id"])["solutions"][0]
@@ -89,7 +89,7 @@ class DailyChallengeTests(unittest.TestCase):
 
     def test_selector_allows_harder_questions_with_larger_answer_pools(self):
         items = []
-        for slot, (level, size) in enumerate(zip((1, 2, 3), (3, 15, 4))):
+        for level, size in ((1, 3), (3, 15)):
             category = "football"
             items.append({"id": f"independent-{level}", "level": level, "category": category,
                           "topic": f"topic-{level}", "prompt": "Name as many answers as you can.",
@@ -98,16 +98,17 @@ class DailyChallengeTests(unittest.TestCase):
                           "source": "https://example.com/records"})
         with patch.object(challenge, "pool_bank", return_value=items):
             selected = challenge.select_questions(self.day, {})
-        self.assertEqual([q["required"] for q in selected], [3, 15, 4])
+        self.assertEqual([q["required"] for q in selected], [3, 15])
 
-    def test_unique_answer_is_only_eligible_at_expert_and_saved_days_are_preserved(self):
+    def test_unique_answer_is_only_eligible_at_hard_and_saved_days_are_preserved(self):
         from tools.single_football_records import single_reference
         single, _, _ = single_reference("giggs-first-21", 3)
         result = challenge.select_questions(self.day, {}, [single])
         self.assertTrue(all(challenge.is_challenge_question(dict(item, level=challenge.ACTIVE_TIERS[item["level"]]))
                             for item in result))
         self.assertTrue(challenge.is_challenge_question(single))
-        self.assertFalse(challenge.is_challenge_question(dict(single, level=2)))
+        self.assertTrue(challenge.is_challenge_question(dict(single, level=2)))
+        self.assertFalse(challenge.is_challenge_question(dict(single, level=0)))
         self.assertFalse(challenge.is_challenge_question(dict(single, prompt="Who was the player?")))
         challenge.store_approved(self.db, single)
         self.assertEqual(challenge.approved_questions(self.db)[0]["id"], single["id"])
@@ -140,7 +141,7 @@ class DailyChallengeTests(unittest.TestCase):
         self.assertTrue(result["completed"])
         self.assertEqual(result["score"], result["maxScore"])
         self.assertEqual(result["leagueScore"], 10)
-        self.assertEqual(len(result["solutions"]), 3)
+        self.assertEqual(len(result["solutions"]), 2)
         self.assertEqual(challenge.payload(self.db, 1, self.day)["score"], result["maxScore"])
         self.assertEqual(challenge.payload(self.db, 1, "2026-12-22")["score"], 0)
 
@@ -149,19 +150,19 @@ class DailyChallengeTests(unittest.TestCase):
         def answer(i, j):
             return challenge.submit(self.db, 1, self.day, challenge.public_id(self.day, items[i]),
                                     items[i]["answers"][j]["name"])
-        for i, j in ((2, 0), (0, 0), (1, 0), (0, 1)):
+        for i, j in ((1, 0), (0, 0), (0, 1)):
             state = answer(i, j)
             self.assertNotIn("solutions", state)
-        self.assertEqual([q["earned"] for q in state["levels"]], [2, 2, 3])
-        self.assertEqual(state["score"], 7)
-        state = challenge.finish(self.db, 1, self.day, challenge.public_id(self.day, items[2]))
-        self.assertEqual([s["level"] for s in state["solutions"]], [2])
-        self.assertEqual(state["solutions"][0]["answers"], [a["name"] for a in items[2]["answers"]])
-        self.assertEqual([len(q["accepted"]) for q in state["questions"]], [2, 1])
+        self.assertEqual([q["earned"] for q in state["levels"]], [2, 2])
+        self.assertEqual(state["score"], 4)
+        state = challenge.finish(self.db, 1, self.day, challenge.public_id(self.day, items[1]))
+        self.assertEqual([s["level"] for s in state["solutions"]], [1])
+        self.assertEqual(state["solutions"][0]["answers"], [a["name"] for a in items[1]["answers"]])
+        self.assertEqual([len(q["accepted"]) for q in state["questions"]], [2])
         self.assertTrue(all("answers" not in q for q in state["questions"]))
         with self.assertRaises(ValueError):
-            answer(2, 1)
-        self.assertEqual(answer(1, 1)["score"], 9)
+            answer(1, 1)
+        self.assertEqual(answer(0, 2)["score"], 5)
         self.assertEqual(challenge.weighted_points([12, 0, 0, 0]), 12)
         self.assertEqual(challenge.weighted_points([0, 0, 0, 2]), 8)
 
@@ -199,10 +200,10 @@ class DailyChallengeTests(unittest.TestCase):
         for day in range(1, 29):
             day_key = f"2026-12-{day:02}"
             questions = challenge.select_questions(day_key, recent)
-            self.assertEqual(len({q["topic"] for q in questions}), 3)
-            self.assertEqual(len({challenge.topic_family(q["topic"]) for q in questions}), 3)
-            self.assertEqual(sum(q["category"] == "football" for q in questions), 3)
-            self.assertEqual([q["level"] for q in questions], [0, 1, 2])
+            self.assertEqual(len({q["topic"] for q in questions}), 2)
+            self.assertEqual(len({challenge.topic_family(q["topic"]) for q in questions}), 2)
+            self.assertEqual(sum(q["category"] == "football" for q in questions), 2)
+            self.assertEqual([q["level"] for q in questions], [0, 1])
             recent.update({q["id"]: day_key for q in questions})
 
     def test_champions_league_final_sources_use_season_start_year(self):
@@ -216,10 +217,21 @@ class DailyChallengeTests(unittest.TestCase):
         questions.append(item)
         self.db.execute("INSERT INTO daily_challenge_days VALUES (?, ?)",
                         (self.day, json.dumps(questions)))
-        for level in range(3):
+        for level in range(2):
             challenge.skip(self.db, 1, self.day, challenge.public_id(self.day, questions[level]))
         result = challenge.submit(self.db, 1, self.day, challenge.public_id(self.day, item), "Perrier Doumbe")
         self.assertEqual(result["feedback"], "correct")
+
+    def test_saved_three_level_round_keeps_expert_label_and_points(self):
+        items = challenge.select_questions(self.day, {})
+        items.append(dict(items[1], id="old-expert", level=2))
+        self.db.execute("INSERT INTO daily_challenge_days VALUES (?,?)", (self.day, json.dumps(items)))
+        state = challenge.submit(self.db, 1, self.day, challenge.public_id(self.day, items[2]),
+                                 items[2]["answers"][0]["name"])
+        self.assertEqual([q["title"] for q in state["levels"]], ["Easy", "Hard", "Expert"])
+        self.assertEqual(state["score"], 3)
+        self.assertEqual(challenge.current_questions(self.db, self.day), items)
+        self.assertEqual(len(challenge.current_questions(self.db, "2026-12-22")), 2)
 
     def test_approved_questions_are_available_to_the_selector(self):
         item = dict(challenge.select_questions(self.day, {})[0], id="reviewed-example")

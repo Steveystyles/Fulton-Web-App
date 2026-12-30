@@ -14,16 +14,16 @@ from daily_challenge_bank import bank, pool_bank
 LEVELS = ("Easy", "Medium", "Hard", "Expert")
 # Stored record IDs use the original difficulty codes. Only the round uses
 # consecutive positions, so old records still resolve to their original facts.
-ACTIVE_TIERS = (0, 2, 3)
+ACTIVE_TIERS = (0, 2)
 PLAY_LEVELS = tuple(LEVELS[tier] for tier in ACTIVE_TIERS)
 
 
 def play_tier(tier):
-    return 0 if tier == 1 else tier
+    return 0 if tier in (0, 1) else 2
 
 
 def play_label(label):
-    return "Easy" if label == "Medium" else label
+    return {"Medium": "Easy", "Expert": "Hard"}.get(label, label)
 
 
 REQUIRED = (5, 3, 1, 1)
@@ -140,7 +140,7 @@ def reviewed_builtin_bank(conn):
 def store_approved(conn, item):
     validate_bank([item])
     if not is_challenge_question(item):
-        raise ValueError("New questions must be list questions or Expert-only unique-answer questions.")
+        raise ValueError("New questions must be lists or Hard unique-answer questions.")
     if item["id"] in {q["id"] for q in [*bank(), *pool_bank()]}:
         raise ValueError("This question already exists in the curated bank.")
     existing = conn.execute("SELECT question_json FROM daily_challenge_approved WHERE question_id=?", (item["id"],)).fetchone()
@@ -192,11 +192,11 @@ def is_list_question(item):
 
 
 def is_challenge_question(item):
-    """Allow lists at every level, plus explicit unique-answer prompts at Expert."""
+    """Allow lists at both levels, with explicit unique-answer prompts on Hard."""
     if is_list_question(item):
         return True
     prompt = item.get("prompt")
-    return (item.get("mode") == "pool" and item.get("format") == "single" and item.get("level") == 3
+    return (item.get("mode") == "pool" and item.get("format") == "single" and item.get("level") in (2, 3)
             and item.get("required") == 1 and isinstance(prompt, str)
             and prompt.casefold().startswith("name the only "))
 
@@ -211,6 +211,10 @@ def cup_winners(item):
                   r"(?:Scottish Cup|FA Cup|Champions League|European Cup|Europa League)\b", item["prompt"], re.I))
 
 
+def player_record(item):
+    return bool(re.search(r"\b(?:players?|footballers?|scorers?)\b", item.get("prompt", ""), re.I))
+
+
 def remember_round(recent, day, questions):
     for item in questions:
         recent[item["id"]] = day
@@ -218,18 +222,21 @@ def remember_round(recent, day, questions):
             recent[answer_set(item)] = day
         if item.get("format") == "single":
             recent["last-single"] = day
+        if item.get("level") in (1, 2, 3) and player_record(item):
+            recent["last-player-record"] = day
         if item.get("topic"):
             recent["topic:" + item["topic"]] = day
 
 
 def select_questions(day, recent, extra=(), *, builtins=None):
-    """Choose three football topics, using the least recently played lists as reserve."""
+    """Choose two football topics, using the least recently played lists as reserve."""
     pool = [q for q in [*(pool_bank() if builtins is None else builtins), *extra]
             if q["category"] == "football" and is_challenge_question(q)]
     validate_bank(pool)
     rng = random.Random("daily-challenge-v1:" + day)
     single_cutoff = (date.fromisoformat(day) - timedelta(days=7)).isoformat()
     recent_single = recent.get("last-single", "") > single_cutoff
+    record_due = recent.get("last-player-record", "") <= single_cutoff
     cutoff = (date.fromisoformat(day) - timedelta(days=30)).isoformat()
     def last_used(item):
         return max(recent.get(item["id"], ""), recent.get(answer_set(item), ""))
@@ -246,7 +253,9 @@ def select_questions(day, recent, extra=(), *, builtins=None):
         options = [q for q in pool if play_tier(q["level"]) == tier
                    and not (recent_single and q.get("format") == "single")]
         rng.shuffle(options)
-        options.sort(key=lambda q: (last_used(q), recent.get("topic:" + q["topic"], ""),
+        # Give the more unusual player records a regular place in Hard.
+        options.sort(key=lambda q: (tier == 2 and record_due and not player_record(q), last_used(q),
+                                    recent.get("topic:" + q["topic"], ""),
                                     -families[topic_family(q["topic"])]))
         choices[level] = options
 
@@ -254,25 +263,32 @@ def select_questions(day, recent, extra=(), *, builtins=None):
     # a later level from using a different subject.
     order = sorted(choices, key=lambda level: len(choices[level]))
     selected = {}
-    def choose(position, used, answers, has_cup, fresh, required, enforce_gap=True):
+    def choose(position, used, answers, has_cup, fresh, required, enforce_gap=True, require_record=False):
         if position == len(order):
             return required <= used
         level = order[position]
         for item in choices[level]:
             family = topic_family(item["topic"])
             signature = answer_set(item)
+            if require_record and level == 1 and not player_record(item):
+                continue
             if (enforce_gap and last_used(item) > cutoff) or (fresh and last_used(item)):
                 continue
             cup = cup_winners(item)
             if family in used or signature in answers or (cup and has_cup):
                 continue
             selected[level] = item
-            if choose(position + 1, used | {family}, answers | {signature}, has_cup or cup, fresh, required, enforce_gap):
+            if choose(position + 1, used | {family}, answers | {signature}, has_cup or cup,
+                      fresh, required, enforce_gap, require_record):
                 return True
             del selected[level]
         return False
-    if not any(choose(0, set(), set(), False, fresh, required)
-               for fresh, required in ((True, due), (True, set()), (False, set()))):
+    # If all the player records have been played, give a rested record a
+    # chance before falling back to a run of club results.
+    if not any(choose(0, set(), set(), False, fresh, required, require_record=record)
+               for fresh, required, record in ((True, due, False), (True, set(), record_due),
+                                               (False, set(), record_due), (True, set(), False),
+                                               (False, set(), False))):
         # Small preview fixtures and the legacy offline bank can have fewer
         # than 30 questions per level. Production uses the verified bank only.
         if builtins == [] or not choose(0, set(), set(), False, False, set(), False):
@@ -459,7 +475,8 @@ def payload(conn, user_id, day):
     active = next((i for i in range(len(questions)) if i not in statuses), None)
     counts = [len(found[i]) for i in range(len(questions))]
     per_answer = questions[0].get("scoring") == "per-answer"
-    titles = PLAY_LEVELS if len(questions) == len(PLAY_LEVELS) else LEVELS
+    # Three-level snapshots keep their original labels and points.
+    titles = {2: PLAY_LEVELS, 3: ("Easy", "Hard", "Expert")}.get(len(questions), LEVELS)
     levels = [{"title": titles[i], "required": q["required"], "points": POINTS[i],
                "earned": counts[i] * POINTS[i] if per_answer else score_units(q, counts[i], statuses.get(i)) / 100,
                "status": statuses.get(i, "active" if i == active else "available" if per_answer else "locked"),

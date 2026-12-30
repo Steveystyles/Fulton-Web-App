@@ -101,15 +101,15 @@ class DiscoveryMaintenanceTests(unittest.TestCase):
         builtins = [{"id": f"b{i}", "level": i, "category": "football", "mode": "pool",
                      "prompt": "Name as many answers as you can."} for i in (0, 2)]
         legacy = [{"id": "legacy", "level": 3, "category": "football", "mode": "pool"}]
-        self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Expert")
+        self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Easy")
         discovery["candidates"] = [{"id": "failed", "critique": {"passed": False},
                                     "difficultyAssessment": {"level": "Expert"}}]
-        self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Expert")
+        self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Easy")
         discovery["candidates"].append({"id": "review", "critique": {"passed": True},
                                         "difficultyAssessment": {"level": "Expert"}})
         self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Easy")
         discovery["decisions"]["review"] = {"status": "dismissed"}
-        self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Expert")
+        self.assertEqual(choose_discovery_level(queue, discovery, builtins, legacy), "Easy")
 
     def test_failed_critic_is_not_assessed_or_resumed(self):
         calls = []

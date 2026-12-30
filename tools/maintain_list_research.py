@@ -78,6 +78,7 @@ def maintain(path, writer, *, fetch=published_page, search=search_combined_lists
     """Search and attempt one list, or resume a checkpoint; never touch the live bank."""
     if type(max_pending) is not int or not 1 <= max_pending <= 100:
         raise ValueError('Invalid research queue limit.')
+    target_level = play_label(target_level)
     if target_level is not None and target_level not in LEVELS:
         raise ValueError('Unknown requested difficulty.')
     with queue_lock(path):

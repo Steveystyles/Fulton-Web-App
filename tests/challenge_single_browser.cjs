@@ -13,7 +13,7 @@ async function run() {
   try {
     const lines = readline.createInterface({input: child.stdout});
     const {port, items} = JSON.parse((await lines[Symbol.asyncIterator]().next()).value);
-    assert.equal(items[2].answers.length, 1);
+    assert.equal(items[1].answers.length, 1);
     browser = await chromium.launch({executablePath: process.env.CHALLENGE_CHROMIUM});
     const page = await browser.newPage({viewport: {width: 375, height: 812}});
     page.setDefaultTimeout(6000);
@@ -21,7 +21,7 @@ async function run() {
     await page.getByLabel("Username").fill("user1");
     await page.getByLabel("Password").fill("user1user1234");
     await page.locator("form[data-fultons-login] button[type=submit]").click();
-    await page.getByRole("button", {name: /^Expert/}).click();
+    await page.getByRole("button", {name: /^Hard/}).click();
     await page.getByRole("heading", {name: "The only player to play in all of these", exact: true}).waitFor();
     await page.getByText(/^As of 2018 · World Cup, Champions League/).waitFor();
     const input = page.locator("#challenge-answer");
@@ -30,8 +30,8 @@ async function run() {
     await input.press("Enter");
     const state = await (await response).json();
     assert.equal(state.feedback, "correct");
-    assert.equal(state.levels[2].status, "completed");
-    assert.equal(state.levels[2].earned, 3);
+    assert.equal(state.levels[1].status, "completed");
+    assert.equal(state.levels[1].earned, 2);
     await page.getByText("Found · Steve Finnan", {exact: true}).waitFor();
     await page.getByRole("button", {name: /^Easy/}).click();
     await page.locator("#challenge-answer").waitFor();

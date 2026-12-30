@@ -54,24 +54,24 @@ class SingleFootballRecordTests(unittest.TestCase):
         draft = make_single_football_draft("giggs-first-21", writer)
         question = draft["question"]
         questions = daily_challenge.select_questions("2026-12-21", {})
-        questions[2] = dict(question, level=2, scoring="per-answer")
-        self.assertEqual(daily_challenge.daily_units(questions, [0, 0, 1], {}),
-                         (1000 * 3 + daily_challenge.weighted_points(q["required"] for q in questions) // 2)
+        questions[1] = dict(question, level=1, scoring="per-answer")
+        self.assertEqual(daily_challenge.daily_units(questions, [0, 1], {}),
+                         (1000 * 2 + daily_challenge.weighted_points(q["required"] for q in questions) // 2)
                          // daily_challenge.weighted_points(q["required"] for q in questions))
         with closing(sqlite3.connect(":memory:")) as db:
             daily_challenge.initialize_database(db)
             db.execute("INSERT INTO daily_challenge_days VALUES (?, ?)",
                        ("2026-12-21", json.dumps(questions)))
             response = daily_challenge.submit(db, 1, "2026-12-21",
-                                              daily_challenge.public_id("2026-12-21", questions[2]),
+                                              daily_challenge.public_id("2026-12-21", questions[1]),
                                               "Ryan Giggs")
             self.assertEqual(response["feedback"], "correct")
-            self.assertEqual(response["levels"][2]["status"], "completed")
+            self.assertEqual(response["levels"][1]["status"], "completed")
             self.assertEqual(response["solutions"][0]["answers"], ["Ryan Giggs"])
 
     def test_difficulty_mismatch_still_gets_source_checked_but_cannot_be_imported(self):
         with patch("tools.draft_daily_challenge.assess_difficulty",
-                   return_value={"level": "Hard", "reason": "Specific football history"}):
+                   return_value={"level": "Easy", "reason": "A familiar player"}):
             draft = make_single_football_draft("finnan-career", writer)
         source = draft["question"]["source"]
         page = " ".join(RECORDS["finnan-career"]["sourceAnchors"])
@@ -86,16 +86,16 @@ class SingleFootballRecordTests(unittest.TestCase):
 
     def test_explicit_difficulty_review_preserves_the_original_and_record(self):
         with patch("tools.draft_daily_challenge.assess_difficulty",
-                   return_value={"level": "Hard", "reason": "Specific football history"}):
+                   return_value={"level": "Easy", "reason": "A familiar player"}):
             draft = make_single_football_draft("finnan-career", writer)
         source = draft["question"]["source"]
         check_football_draft(draft, {source: " ".join(RECORDS["finnan-career"]["sourceAnchors"])})
         original_digest = draft["digest"]
-        revised = review_single_difficulty(draft, 3, "Reviewed as specialist knowledge")
+        revised = review_single_difficulty(draft, 2, "Reviewed as specialist knowledge")
         self.assertFalse(reviewable(draft))
         self.assertTrue(reviewable(revised))
         self.assertEqual(revised["difficultyDecision"]["originalDigest"], original_digest)
-        self.assertEqual(revised["difficultyAssessment"]["level"], "Hard")
+        self.assertEqual(revised["difficultyAssessment"]["level"], "Easy")
         self.assertEqual(revised["factCheck"], draft["factCheck"])
         revised["difficultyDecision"]["reason"] = "Changed after review"
         self.assertFalse(reviewable(revised))

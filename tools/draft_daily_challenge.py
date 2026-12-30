@@ -212,7 +212,7 @@ def validate_single_prompt(text, reference, anchors):
         raise ValueError("Missing or oversized single-answer question.")
     text = text.strip()
     if not re.match(r"^name the only\s+", text, re.I) or not text.endswith("."):
-        raise ValueError("Expert single-answer questions must begin with 'Name the only' and end with a full stop.")
+        raise ValueError("Hard single-answer questions must begin with 'Name the only' and end with a full stop.")
     if re.search(r"\b(not|never|except|excluding|other than|rather than)\b", text, re.I):
         raise ValueError("Single-answer question introduced a negation or exclusion.")
     if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", reference)):
@@ -222,7 +222,7 @@ def validate_single_prompt(text, reference, anchors):
     return text
 
 
-def make_single_football_draft(key, request, *, level=3, pages=None):
+def make_single_football_draft(key, request, *, level=2, pages=None):
     question, evidence, anchors = single_reference(key, level)
     reference = question["prompt"]
     if pages is not None:
@@ -230,7 +230,7 @@ def make_single_football_draft(key, request, *, level=3, pages=None):
         check = verify_football(dict(question, id="ai-" + question["id"]), pages)
         evidence[0]["sources"][0].update(title="Published record", snippet="Verified article passage",
                                          excerpt=check["passage"])
-    instruction = ("Write one natural British English Expert football question with a verified unique answer. "
+    instruction = ("Write one natural British English Hard football question with a verified unique answer. "
                    "Start with 'Name the only' and end with a full stop. Preserve every competition, "
                    "number, date and qualifying detail. Do not reveal the answer. Return JSON with only prompt.\n"
                    + reference)
@@ -470,7 +470,7 @@ def review_issue(draft, *, ignore_difficulty=False, allow_missing_fact_check=Fal
             match = re.fullmatch(r"ai-archive-(E0|E1|SC0|CL|EU|WC)-(\d{4})-([a-z0-9-]+)", question["id"])
             if (not match or question["category"] != "football" or question["mode"] != "pool"
                     or question.get("format") == "single" or question["required"] < 2
-                    or question["level"] not in challenge.ACTIVE_TIERS
+                    or question["level"] not in (0, 2, 3)
                     or question["source"] != source_url(match[1], int(match[2]))):
                 return "Invalid match archive identity."
             check = draft.get("factCheck", {})
@@ -621,10 +621,8 @@ def verified_trial_topics():
     return (
         (("champions", 2019, 2025), ("premier", 2020, 2025), ("world-cup-round16", 2022),
          ("world-cup-first-winners", 5), ("premier-boot", 2022, 2024)),
-        (("young",), ("champions-scorers",), ("premier-relegation", 2016, 2018),
-         ("scottish-cup", 2011, 2022), ("premier-boot", 2008, 2011)),
-        (("premier-former-club-hat-tricks",), ("premier-goal-assist-own-goal",),
-         ("premier-substitute-hat-tricks",), ("vasovic-losing-finals",), ("finnan-career",)),
+        (("young",), ("champions-scorers",), ("premier-goal-assist-own-goal",),
+         ("premier-substitute-hat-tricks",), ("finnan-career",)),
     )
 
 
@@ -733,7 +731,7 @@ def main():
         indices = range(args.count)
         if args.category == "football":
             available = [topic for topic in football_achievements.RECORDS
-                         if football_achievements.reference(topic)["level"] == level]
+                         if challenge.play_tier(football_achievements.reference(topic)["level"]) == level]
             for topic in list(VARIETY) + [t for t in TOPICS if t not in VARIETY]:
                 try:
                     candidate, _ = results_question(level, TOPICS.index(topic))

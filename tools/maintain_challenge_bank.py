@@ -347,7 +347,7 @@ def queue_issue(entry):
     if issue:
         return issue
     if not challenge.is_challenge_question(entry["question"]):
-        return "New challenges need a list question or an Expert unique-answer question."
+        return "New challenges need a list question or a Hard unique-answer question."
     if (entry["question"]["category"] == "football"
             and entry.get("factCheck", {}).get("passed") is not True):
         return "Published football results have not been checked."
@@ -523,17 +523,22 @@ def forecast(approved_items, pending_items=(), *, start=None, days=30, snapshots
     seen = set()
     repeats = Counter()
     first_repeat = None
+    selected = 0
     for offset in range(days):
         day = (current + timedelta(days=offset)).isoformat()
         questions = snapshots.get(day)
         if questions is None:
             questions = (challenge.select_questions(day, recent, extra) if builtins is None else
                          challenge.select_questions(day, recent, extra, builtins=builtins))
+        selected += len(questions)
         for item in questions:
             signature = challenge.answer_set(item) if item.get("answers") else None
             if item["id"] in seen or (signature and signature in seen) or (
                     item["id"] in recent or (signature and signature in recent)):
-                tier = challenge.ACTIVE_TIERS[item["level"]] if len(questions) == 3 else challenge.play_tier(item["level"])
+                if len(questions) == len(challenge.ACTIVE_TIERS):
+                    tier = challenge.ACTIVE_TIERS[item["level"]]
+                else:
+                    tier = challenge.play_tier(item["level"])
                 repeats[tier, item["category"]] += 1
                 if first_repeat is None:
                     first_repeat = day
@@ -542,11 +547,11 @@ def forecast(approved_items, pending_items=(), *, start=None, days=30, snapshots
                 seen.add(signature)
         challenge.remember_round(recent, day, questions)
     return {"days": days, "firstRepeat": first_repeat, "repeats": sum(repeats.values()),
-            "byLevelCategory": repeats, "unique": days * len(challenge.ACTIVE_TIERS) - sum(repeats.values())}
+            "byLevelCategory": repeats, "unique": selected - sum(repeats.values())}
 
 
 def football_candidates(level, seen_ids, seen_signatures, topic_counts=None, *, allow_single=False):
-    if level == 3 and allow_single:
+    if level == 2 and allow_single:
         for key in SINGLE_RECORDS:
             question, evidence, _ = single_reference(key, level)
             if "ai-" + question["id"] not in seen_ids and answer_signature(question) not in seen_signatures:
@@ -614,10 +619,10 @@ def select_football_candidate(level, used, seen_ids, seen_signatures, unavailabl
     topic_counts = Counter(item["topic"] for item in used if item["category"] == "football")
     best = None
     singles = sum(item.get("format") == "single" for item in peers)
-    allow_single = level == 3 and singles * 4 < max(len(peers), 4)
-    if level in (2, 3) and pages is not None:
+    allow_single = level == 2 and singles * 4 < max(len(peers), 4)
+    if level == 2 and pages is not None:
         for topic in football_achievements.RECORDS:
-            if (football_achievements.reference(topic)["level"] != level or
+            if (challenge.play_tier(football_achievements.reference(topic)["level"]) != level or
                     topic in unavailable_topics or "ai-pool-" + topic in seen_ids):
                 continue
             try:

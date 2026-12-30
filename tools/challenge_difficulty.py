@@ -25,12 +25,11 @@ RUBRIC = (
     "knowledge is, and how much recall it requires. For name-as-many questions, "
     "consider how readily a player can recall plausible individual answers; do "
     "not rate the question based on remembering every answer or completing the list. "
-    "For football, think of the most recognisable moment. A famous final can be Easy even if its original tag was Expert. "
+    "For football, think of the most recognisable moment. A famous final can be Easy. "
     "For example, a major domestic cup final featuring a first-time winner may be memorable to casual fans. "
-    "A less familiar historic record can be Expert even if the player is famous. "
     "Easy covers familiar facts and events a regular fan would recognise. "
-    "Hard needs detailed knowledge; Expert needs "
-    "specialist recall. The number of possible answers alone does not determine "
+    "Hard covers detailed knowledge, unusual achievements and specialist records, even for famous players. "
+    "The number of possible answers alone does not determine "
     "difficulty. In your reason, explain familiarity or specificity rather than the number of possible answers. "
     "If evidence is insufficient, choose Unsure. Give a brief reason. "
     "This is a subjective suggestion and must be reviewed by a person."
@@ -38,7 +37,7 @@ RUBRIC = (
 
 
 def validate_assessment(value):
-    if not isinstance(value, dict) or value.get("level") not in (*LEVELS, "Medium", "Unsure"):
+    if not isinstance(value, dict) or value.get("level") not in (*LEVELS, "Medium", "Expert", "Unsure"):
         raise ValueError("Invalid difficulty assessment.")
     reason = value.get("reason")
     if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:

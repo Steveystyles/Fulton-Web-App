@@ -13,8 +13,8 @@ async function run() {
   try {
     const lines = readline.createInterface({input: child.stdout});
     const {port, items} = JSON.parse((await lines[Symbol.asyncIterator]().next()).value);
-    assert.deepEqual(items.map(q => q.level), [0, 1, 2]);
-    for (const [i, q] of items.entries()) assert.equal(Math.max(0, 2 - Number(q.id.split("-")[1])), i);
+    assert.deepEqual(items.map(q => q.level), [0, 1]);
+    for (const [i, q] of items.entries()) assert.equal(Number(q.id.split("-")[1]) < 2 ? 1 : 0, i);
     browser = await chromium.launch({executablePath: process.env.CHALLENGE_CHROMIUM});
     const page = await browser.newPage({viewport: {width: 375, height: 812}});
     page.setDefaultTimeout(6000);
@@ -22,20 +22,20 @@ async function run() {
     await page.getByLabel("Username").fill("user1");
     await page.getByLabel("Password").fill("user1user1234");
     await page.locator("form[data-fultons-login] button[type=submit]").click();
-    await page.getByRole("button", {name: /^Expert/}).click();
-    await page.getByText(items[2].prompt, {exact: true}).waitFor();
+    await page.getByRole("button", {name: /^Hard/}).click();
+    await page.getByText(items[1].prompt, {exact: true}).waitFor();
     const input = page.locator("#challenge-answer");
-    await input.fill(items[2].answers[0].name);
+    await input.fill(items[1].answers[0].name);
     const response = page.waitForResponse(r => r.url().endsWith("/api/daily-challenge") && r.request().method() === "POST");
     await input.press("Enter");
     const state = await (await response).json();
     assert.equal(state.feedback, "correct");
-    assert.equal(state.levels[2].earned, 3);
+    assert.equal(state.levels[1].earned, 2);
     await page.getByRole("button", {name: /^Easy/}).click();
     await page.getByText(items[0].prompt, {exact: true}).waitFor();
     await page.reload();
-    await page.getByRole("button", {name: /^Expert/}).click();
-    await page.getByText(items[2].prompt, {exact: true}).waitFor();
+    await page.getByRole("button", {name: /^Hard/}).click();
+    await page.getByText(items[1].prompt, {exact: true}).waitFor();
     console.log("Reviewed levels, answer persistence and switching passed");
   } finally {
     child.stdin.end();

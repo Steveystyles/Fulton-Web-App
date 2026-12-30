@@ -72,14 +72,14 @@ class FootballDiscoveryTests(unittest.TestCase):
     def test_requested_level_does_not_override_independent_assessment(self):
         def request(role, prompt, schema):
             if role == "generate":
-                self.assertIn("Aim for Expert", prompt)
+                self.assertIn("Aim for Easy", prompt)
             if "level" in schema["properties"]:
-                self.assertNotIn("Aim for Expert", prompt)
+                self.assertNotIn("Aim for Easy", prompt)
             return writer(role, prompt, schema)
-        candidate = discover("uefa-oldest", PAGE, request, target_level="Expert")
-        self.assertEqual(candidate["requestedLevel"], "Expert")
+        candidate = discover("uefa-oldest", PAGE, request, target_level="Easy")
+        self.assertEqual(candidate["requestedLevel"], "Easy")
         self.assertEqual(candidate["difficultyAssessment"]["level"], "Hard")
-        candidate["requestedLevel"] = "Easy"
+        candidate["requestedLevel"] = "Hard"
         with self.assertRaisesRegex(ValueError, "changed"):
             resume(candidate, "uefa-oldest", PAGE, writer, lambda _: None)
 
@@ -241,7 +241,7 @@ class FootballDiscoveryTests(unittest.TestCase):
         with closing(sqlite3.connect(":memory:")) as db:
             daily_challenge.initialize_database(db)
             questions = daily_challenge.select_questions("2026-12-21", {})
-            questions[2] = dict(draft["question"], level=2, scoring="per-answer")
+            questions[1] = dict(draft["question"], level=1, scoring="per-answer")
             db.execute("INSERT INTO daily_challenge_days VALUES (?,?)", ("2026-12-21", json.dumps(questions)))
             public = json.dumps(daily_challenge.payload(db, 1, "2026-12-21"))
             self.assertNotIn("Paolo Maldini", public)
@@ -309,7 +309,7 @@ class FootballDiscoveryTests(unittest.TestCase):
             output = Path(directory) / "reviewed.json"
             source.write_text(json.dumps(candidate), encoding="utf-8")
             args = ["review", "--source", "uefa-oldest", "--input", str(source), "--output", str(output),
-                    "--level", "expert", "--reason", "Checked the source and scope", "--surname", "Maldini",
+                    "--level", "hard", "--reason", "Checked the source and scope", "--surname", "Maldini",
                     "--surname-reason", "Checked ambiguity for this question"]
             with patch("sys.argv", args), patch("tools.review_discovery_candidate.published_page", return_value=PAGE):
                 main()

@@ -39,18 +39,18 @@ def football_replenish(queue, count, checkpoint):
 
 
 class BankMaintenanceTests(unittest.TestCase):
-    def test_expert_unique_answer_candidates_remain_occasional(self):
+    def test_hard_unique_answer_candidates_remain_occasional(self):
         from tools.maintain_challenge_bank import football_candidates
-        unique, _ = next(football_candidates(3, set(), set(), allow_single=True))
+        unique, _ = next(football_candidates(2, set(), set(), allow_single=True))
         self.assertEqual(unique["format"], "single")
         self.assertTrue(unique["prompt"].startswith("Name the only "))
         with patch("tools.maintain_challenge_bank.football_candidates", return_value=iter(())) as candidates:
-            select_football_candidate(3, [], set(), set())
+            select_football_candidate(2, [], set(), set())
             self.assertTrue(candidates.call_args.kwargs["allow_single"])
         peers = [{"level": 3, "category": "football", "topic": f"t{i}",
                   "format": "single" if i == 0 else "list"} for i in range(4)]
         with patch("tools.maintain_challenge_bank.football_candidates", return_value=iter(())) as candidates:
-            select_football_candidate(3, peers, set(), set())
+            select_football_candidate(2, peers, set(), set())
             self.assertFalse(candidates.call_args.kwargs["allow_single"])
 
     def setUp(self):

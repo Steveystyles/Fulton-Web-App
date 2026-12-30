@@ -77,8 +77,7 @@ def draft_batch(records, pages, writer, *, held=None):
         checks, {"passed": {"type": "boolean"}, "reason": {"type": "string"}})
     ratings = ask_batch(writer, "critic", RUBRIC + " Rate each question independently. "
         "Treat well-known recent tournaments and recognisable top-four finishes as Easy. "
-        "Detailed results against one club usually need Hard knowledge. Away results, specific "
-        "records and less familiar historic achievements can merit Expert. "
+        "Detailed results against one club, away wins and unusual historical records can merit Hard. "
         "Mention a football event or achievement, never the number of answers or need to recall the entire list. "
         "Use the actual content and familiarity. Return one judgement per ID.",
         [{k:v for k,v in item.items() if k in ("id", "prompt", "scope", "answers")} for item in checks],
@@ -94,7 +93,7 @@ def draft_batch(records, pages, writer, *, held=None):
             if held is not None:
                 held.append({"id": key, "reason": assessment["reason"]})
             continue
-        item["level"] = game.LEVELS.index(assessment["level"])
+        item["level"] = game.LEVELS.index(game.play_label(assessment["level"]))
         evidence = [{"answer": answer["name"], "sources": [{"source_url": item["source"],
                     "title": item["prompt"], "snippet": "Reconstructed from complete results",
                     "excerpt": check["records"][answer["name"]]}]} for answer in item["answers"]]
@@ -128,8 +127,8 @@ def bank_from_file(path):
     if data.get("version") != 1 or data.get("kind") != "football-launch":
         raise ValueError("Invalid football launch bank.")
     drafts = data["drafts"]
-    if not isinstance(drafts, list) or len(drafts) < 90:
-        raise ValueError("At least 90 verified questions are required.")
+    if not isinstance(drafts, list) or len(drafts) < 30 * len(game.ACTIVE_TIERS):
+        raise ValueError("At least 60 verified questions are required.")
     questions = []
     for entry in drafts:
         item = entry["question"]
@@ -216,8 +215,7 @@ def next_batch(questions, queue, pages, start, counts):
     def priority(item):
         topic = item["topic"]
         easy = topic.endswith(("top-four", "quarterfinals", "semifinals", "unbeaten"))
-        expert = "away-" in topic or topic.endswith(("away", "shootouts", "double", "both", "six-goals", "high-draw"))
-        preferred = easy if target == 0 else expert if target == 3 else not (easy or expert)
+        preferred = easy if target == 0 else not easy
         return (not preferred, topics[topic], -int(item["scopeNote"][:4]))
     result = []
     while candidates and len(result) < BATCH:
