@@ -334,7 +334,8 @@ def reconstruct(item, pages):
                 continue
         if match[3] in ("semifinals", "quarterfinals", "away", "last16"):
             scores = [s for m, s in zip(fixtures, scores) if m[4] == (
-                "quarterfinals" if match[3] == "away" else "round of 16" if match[3] == "last16" else match[3])]
+                "quarterfinals" if match[3] == "away" else "round of 16" if match[3] == "last16" else match[3])
+                and (match[3] != "away" or (m[1] == name and m[3] > m[2]))]
         elif match[3] == "clean-sheets":
             scores = [s for m, s in zip(fixtures, scores) if m[3 if m[0] == name else 2] == 0]
         elif match[3] == "shootouts":

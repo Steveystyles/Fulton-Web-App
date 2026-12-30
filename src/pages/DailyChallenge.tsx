@@ -85,8 +85,8 @@ export function DailyChallengePage() {
       {solution.found.length > 0 && <p className="text-sm text-emerald-800"><strong>Found</strong> · {solution.found.join(", ")}</p>}
       {missed.length > 0 && <p className="text-sm"><strong>Missed</strong> · {missed.join(", ")}</p>}
       <details className="text-sm text-slate-600">
-        <summary className="cursor-pointer font-bold">Explanation and sources</summary>
-        {solution.explanation && <p className="mt-2">{solution.explanation}</p>}
+        <summary className="cursor-pointer font-bold">{solution.explanation ? "Explanation and sources" : "Sources"}</summary>
+        {solution.explanation && <p className="mt-2 whitespace-pre-line">{solution.explanation}</p>}
         <div className="mt-2 flex flex-wrap gap-3">{sources.map((url, i) =>
           <a key={url} className="font-bold underline saints-focus" href={url} target="_blank" rel="noreferrer">Source {i + 1}</a>)}</div>
       </details>

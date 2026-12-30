@@ -147,13 +147,19 @@ def reviewed_builtin_bank(conn):
     return reviewed_bank(pool_bank(), latest_builtin_decisions(conn))
 
 
-def store_approved(conn, item):
+def store_approved(conn, item, *, previous=None):
     validate_bank([item])
     if not is_challenge_question(item):
         raise ValueError("New questions must be lists or Hard unique-answer questions.")
     if item["id"] in {q["id"] for q in [*bank(), *pool_bank()]}:
         raise ValueError("This question already exists in the curated bank.")
     existing = conn.execute("SELECT question_json FROM daily_challenge_approved WHERE question_id=?", (item["id"],)).fetchone()
+    if existing and previous is not None and json.loads(existing[0]) == previous:
+        if dict(previous, explanation=item.get("explanation")) != item:
+            raise ValueError("Only the explanation can be updated.")
+        conn.execute("UPDATE daily_challenge_approved SET question_json=? WHERE question_id=? AND question_json=?",
+                     (json.dumps(item, ensure_ascii=False), item["id"], existing[0]))
+        return
     if existing and json.loads(existing[0]) != item:
         raise ValueError("A different question already uses this ID.")
     conn.execute("INSERT INTO daily_challenge_approved VALUES (?, ?) ON CONFLICT DO NOTHING",
@@ -566,6 +572,21 @@ def question_text(item):
     return result
 
 
+def solution_explanation(conn, item):
+    """A player's queue may still point at an immutable pre-upgrade round."""
+    from tools.single_football_records import LEGACY_EXPLANATION
+    explanation = item.get("explanation")
+    if explanation and explanation != LEGACY_EXPLANATION:
+        return explanation
+    row = conn.execute("SELECT question_json FROM daily_challenge_approved WHERE question_id=?",
+                       (item["id"],)).fetchone()
+    if row:
+        approved = json.loads(row[0])
+        if all(approved.get(key) == item.get(key) for key in ("answers", "source", "prompt", "scopeNote")):
+            explanation = approved.get("explanation")
+    return explanation if explanation != LEGACY_EXPLANATION else None
+
+
 def payload(conn, user_id, day):
     questions = player_questions(conn, user_id, day)
     started = {row[0] for row in conn.execute(
@@ -605,7 +626,7 @@ def payload(conn, user_id, day):
                                 "answers": [a["name"] for a in q["answers"]], "source": q["source"],
                                 "found": [q["answers"][j]["name"] for j in found[i]],
                                 **({"sources": q["sources"]} if q.get("sources") else {}),
-                                **({"explanation": q["explanation"]} if q.get("explanation") else {})}
+                                **({"explanation": explanation} if (explanation := solution_explanation(conn, q)) else {})}
                                for i, q in enumerate(questions) if i in statuses]
     return result
 
