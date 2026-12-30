@@ -20,7 +20,7 @@ import quiz_evidence
 from tools.football_results import COMPETITIONS, TOPICS, VARIETY, results_question, single_final_pair
 from tools.general_records import reference_questions
 from tools.challenge_difficulty import assess_difficulty, count_based_reason, validate_assessment
-from tools.single_football_records import RECORDS as SINGLE_RECORDS, single_reference
+from tools.single_football_records import LEGACY_EXPLANATION, RECORDS as SINGLE_RECORDS, single_reference
 from tools.discovery_evidence import validate_discovery_metadata
 from tools import football_achievements
 
@@ -416,6 +416,8 @@ def review_issue(draft, *, ignore_difficulty=False, allow_missing_fact_check=Fal
             if (question["answers"] != expected["answers"] or question["source"] != expected["source"]
                     or question["topic"] != expected["topic"]):
                 return "Single-player answer or source changed."
+            if question.get("explanation") not in (expected["explanation"], LEGACY_EXPLANATION):
+                return "Single-player explanation changed."
             if "factCheck" in draft and draft["factCheck"].get("passed") is not True:
                 return draft["factCheck"]["reason"]
             return difficulty_issue
@@ -479,6 +481,10 @@ def review_issue(draft, *, ignore_difficulty=False, allow_missing_fact_check=Fal
             if (check.get("kind") != "complete-match-archive" or check.get("passed") is not True
                     or check.get("source") != question["source"] or check.get("checkedAnswers") != question["required"]):
                 return "The complete match archive needs a current check."
+            records = check.get("records")
+            if (not isinstance(records, dict) or records.keys() != {a["name"] for a in question["answers"]}
+                    or not all(isinstance(row, str) and row.strip() for row in records.values())):
+                return "Each answer needs a verified match or season record."
             return difficulty_issue
         if question["category"] == "football":
             reference_text = text
@@ -589,6 +595,37 @@ def review_single_difficulty(draft, level, reason):
     return revised
 
 
+def football_explanation(draft):
+    """Use the reviewed facts behind the answer, keeping evidence and critic notes private."""
+    item = draft["question"]
+    if item["id"].startswith("ai-pool-single-"):
+        return SINGLE_RECORDS[item["id"].removeprefix("ai-pool-single-")]["explanation"]
+    if item.get("explanation"):
+        return item["explanation"]
+    if item["id"].startswith("ai-archive-"):
+        records = draft["factCheck"]["records"]
+        # A knockout match or draw can qualify both sides.
+        rows = []
+        for answer in item["answers"]:
+            name = answer["name"]
+            for row in records[name].split(" · "):
+                # Early quarter-final checks saved both legs for an away win.
+                if item["topic"] == "champions-away" and not row.endswith(" " + name):
+                    continue
+                rows.append(row)
+        return "\n".join(dict.fromkeys(rows))
+    if item["topic"] == "premier-goal-assist-own-goal":
+        return ("Kevin Davies · December 2008\nWayne Rooney · October 2012\nGareth Bale · November 2012\n"
+                "Jacob Ramsey · November 2022\nSon Heung-min · December 2023")
+    if item["topic"] == "premier-former-club-hat-tricks" or item["id"] == "ai-list-89191b7d866eb237acb54305":
+        return ("Andy Cole · Manchester United against Newcastle\nMarcus Bent · Wigan against Blackburn\n"
+                "Josh King · Watford against Everton\nChris Wood · Nottingham Forest against Newcastle")
+    if item["topic"] in ("world-cup-young-scorers", "champions-repeat-final-scorers",
+                         "premier-substitute-hat-tricks", "champions-final-braces", "champions-different-clubs"):
+        return "\n".join(entry["sources"][-1]["excerpt"] for entry in draft["evidence"])
+    return None
+
+
 def approve(draft, conn):
     if not reviewable(draft):
         raise ValueError("Only unchanged drafts with a passing critic can be approved.")
@@ -599,7 +636,14 @@ def approve(draft, conn):
         raise ValueError("Redraft legacy target questions before approval.")
     item = deepcopy(draft["question"])
     item["difficultyReviewed"] = True
-    challenge.store_approved(conn, item)
+    previous = None
+    if item["category"] == "football":
+        explanation = football_explanation(draft)
+        if explanation and explanation != item.get("explanation"):
+            # Existing signed drafts and published rounds keep their original content.
+            previous = dict(item)
+            item["explanation"] = explanation
+    challenge.store_approved(conn, item, previous=previous)
 
 
 def select_approval_drafts(document, requested_ids):

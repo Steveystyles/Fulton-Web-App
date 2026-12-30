@@ -259,6 +259,14 @@ def maintain(database, path, writer):
             counts = fresh_counts(questions, snapshots)
             error = None
             try:
+                # Recover checked results for older worker publications outside the signed launch bank.
+                missing = {q["id"] for q in questions
+                           if q["id"].startswith("ai-archive-") and not q.get("explanation")}
+                if missing:
+                    with conn:
+                        for draft in queue["drafts"]:
+                            if draft.get("question", {}).get("id") in missing and not queue_issue(draft):
+                                approve(draft, conn)
                 if min(counts[tier] for tier in game.ACTIVE_TIERS) < TARGET["football"]:
                     if "batch" not in queue:
                         queue["batch"] = next_batch(questions, queue, pages, today, counts)

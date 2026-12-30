@@ -59,6 +59,35 @@ class FootballPublicationTests(unittest.TestCase):
             publication.install_launch(self.db)
         self.assertEqual(len(game.approved_questions(self.db)), 1)
 
+    def test_existing_round_reveals_verified_facts_only_after_finishing(self):
+        drafts = publication.bank_from_file(publication.LAUNCH)
+        saved = {d["question"]["id"]: dict(d["question"], difficultyReviewed=True) for d in drafts}
+        for item in saved.values():
+            game.store_approved(self.db, item)
+        day = "2026-12-30"
+        easy = saved["ai-archive-E0-2024-beat-manchester-city"]
+        hard = saved["ai-pool-single-vasovic-losing-finals"]
+        original = json.dumps([dict(easy, level=0, scoring="per-answer"), dict(hard, level=1, scoring="per-answer")])
+        self.db.execute("INSERT INTO daily_challenge_days VALUES (?, ?)", (day, original))
+        self.assertEqual(publication.install_launch(self.db), 0)
+        self.assertEqual(self.db.execute("SELECT questions_json FROM daily_challenge_days").fetchone()[0], original)
+        before = game.payload(self.db, 1, day)
+        self.assertNotIn("Vasović", json.dumps(before, ensure_ascii=False))
+        self.assertNotIn("solutions", before)
+        result = game.finish(self.db, 1, day, before["questions"][1]["id"])
+        self.assertEqual(len(result["solutions"]), 1)
+        explanation = result["solutions"][0]["explanation"]
+        self.assertIn("Partizan", explanation)
+        self.assertIn("Real Madrid came back to win 2–1", explanation)
+        self.assertIn("Ajax, who lost 4–1 to AC Milan", explanation)
+        self.assertNotIn("solutions", game.payload(self.db, 2, day))
+        result = game.finish(self.db, 1, day, before["questions"][0]["id"])
+        self.assertIn("Arsenal 5–1 Manchester City", result["solutions"][0]["explanation"])
+        approved = {q["id"]: q for q in game.approved_questions(self.db)}
+        self.assertTrue(all(q.get("explanation") for q in approved.values()))
+        self.assertEqual(approved["ai-archive-CL-2023-away"]["explanation"].splitlines(),
+                         ["Paris Saint-Germain 2–3 Barcelona", "Barcelona 1–4 Paris Saint-Germain"])
+
     def test_shootout_winner_and_clean_sheets_are_separate(self):
         rows = ["World Cup 2022", "▪ Round of 16",
                 "18:00 Morocco 0-0 a.e.t. (0-0), 3-0 pen. Spain @ Stadium",
@@ -106,6 +135,7 @@ class FootballPublicationTests(unittest.TestCase):
             self.assertIsNone(publication.maintain(self.database, self.queue, writer))
             self.assertEqual(calls, ["generate", "critic", "critic", "critic"])
             self.assertEqual([q["id"] for q in game.approved_questions(self.db)], [item["id"]])
+            self.assertEqual(game.approved_questions(self.db)[0]["explanation"], "Club 0 3–3 Club 1")
             status = json.loads(self.queue.with_name("challenge-status.json").read_text())
             self.assertEqual(status["failures"], 0)
             self.assertEqual(status["recentApprovals"], [item["id"]])
