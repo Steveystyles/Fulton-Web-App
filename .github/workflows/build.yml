@@ -74,8 +74,7 @@ jobs:
       - name: Verify production Python imports
         run: >-
           docker run --rm --entrypoint python fultons-quiz:test -c
-          "import server; from tools import generate_map_place_candidates_with_ai,
-          install_map_training_seed, map_clue_quality_model, maintain_challenge_bank, football_achievements, football_publication;
+          "import server; from tools import maintain_challenge_bank, football_achievements, football_publication;
           assert len(football_publication.bank_from_file(football_publication.LAUNCH)) >= 90"
 
   secrets:
@@ -255,8 +254,6 @@ jobs:
             --env CHALLENGE_FOOTBALL_BANK=1 \
             --env CHALLENGE_BANK_MAINTENANCE=0 \
             --env FULTONS_DAILY_QUIZ_SCHEDULER_ENABLED=0 \
-            --env FULTONS_DAILY_MAP_GAME_SCHEDULER_ENABLED=0 \
-            --env FULTONS_DAILY_MAP_FUTURE_REVIEW_ENABLED=0 \
             "${IMAGE_REF}"
 
           healthy=0

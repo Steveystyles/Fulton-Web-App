@@ -100,7 +100,7 @@ def initialize_database(conn: sqlite3.Connection) -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             game_date TEXT NOT NULL,
-            game TEXT NOT NULL CHECK (game IN ('quiz', 'map')),
+            game TEXT NOT NULL CHECK (game = 'quiz'),
             rating TEXT NOT NULL CHECK (rating IN ('fun', 'fair', 'too_hard', 'unclear')),
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
@@ -491,7 +491,7 @@ def answer_card(conn: sqlite3.Connection, board: sqlite3.Row, public_card_id: st
 
 
 def save_feedback(conn: sqlite3.Connection, user_id: int, game_date: str, game: str, rating: str, now: str) -> None:
-    if game not in {"quiz", "map"} or rating not in {"fun", "fair", "too_hard", "unclear"}:
+    if game != "quiz" or rating not in {"fun", "fair", "too_hard", "unclear"}:
         raise ValueError("Choose a valid feedback option.")
     conn.execute(
         """INSERT INTO game_feedback (user_id, game_date, game, rating, created_at, updated_at)
@@ -511,7 +511,7 @@ def admin_report(conn: sqlite3.Connection, start: str, end: str) -> dict[str, An
     ).fetchone()
     feedback = [dict(row) for row in conn.execute(
         """SELECT game, rating, COUNT(*) AS count FROM game_feedback
-           WHERE game_date BETWEEN ? AND ? GROUP BY game, rating ORDER BY game, rating""",
+           WHERE game = 'quiz' AND game_date BETWEEN ? AND ? GROUP BY game, rating ORDER BY game, rating""",
         (start, end),
     )]
     cards = [dict(row) for row in conn.execute(
@@ -531,23 +531,6 @@ def admin_report(conn: sqlite3.Connection, start: str, end: str) -> dict[str, An
            FROM wordle_results r JOIN daily_wordle_games g ON g.id=r.game_id
            WHERE g.game_date BETWEEN ? AND ?""", (start, end)
     ).fetchone()
-    map_started = conn.execute(
-        """SELECT COUNT(DISTINCT p.user_id || ':' || d.puzzle_date) AS count
-           FROM daily_map_progress p JOIN daily_map_levels l ON l.id=p.level_id
-           JOIN daily_map_puzzles d ON d.id=l.puzzle_id WHERE d.puzzle_date BETWEEN ? AND ?""",
-        (start, end),
-    ).fetchone()[0]
-    map_completed = conn.execute(
-        """SELECT COUNT(*) FROM (
-             SELECT g.user_id, d.puzzle_date
-             FROM daily_map_guesses g JOIN daily_map_levels l ON l.id=g.level_id
-             JOIN daily_map_puzzles d ON d.id=l.puzzle_id
-             WHERE d.puzzle_date BETWEEN ? AND ?
-             GROUP BY g.user_id, d.puzzle_date
-             HAVING COUNT(*) = (SELECT COUNT(*) FROM daily_map_levels all_levels WHERE all_levels.puzzle_id=d.id)
-           )""",
-        (start, end),
-    ).fetchone()[0]
     def journey(game: str, game_started: int, game_completed: int) -> dict[str, Any]:
         return {"game": game, "started": game_started, "completed": game_completed,
                 "abandoned": max(0, game_started - game_completed),
@@ -570,6 +553,5 @@ def admin_report(conn: sqlite3.Connection, start: str, end: str) -> dict[str, An
         "journey": [
             journey("wordle", int(wordle["started"] or 0), int(wordle["completed"] or 0)),
             journey("quiz", started, completed),
-            journey("map", int(map_started or 0), int(map_completed or 0)),
         ],
     }

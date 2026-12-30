@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 
 const options = [["fun", "Fun"], ["fair", "Fair"], ["too_hard", "Too hard"], ["unclear", "Unclear"]] as const;
 
-export function GameFeedback({ game }: { game: "quiz" | "map" }) {
+export function GameFeedback({ game }: { game: "quiz" }) {
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState("");
   async function choose(rating: typeof options[number][0]) {

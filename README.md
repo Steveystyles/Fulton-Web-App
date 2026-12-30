@@ -1,6 +1,6 @@
 # Fulton's Quiz
 
-Mobile-first daily quiz, map game, Wordle, scores, and account app backed
+Mobile-first Daily Quiz, Name as Many, Wordle, scores, and account app backed
 by a Python/SQLite server.
 
 ## Run Locally
@@ -85,8 +85,6 @@ Production defaults are intentionally stricter than local development:
 
 - User accounts, sessions, daily Wordle games, guesses, and results are stored in `data/fultons.db` locally or `/app/data/fultons.db` inside the container.
 - Daily quiz state is stored in the SQLite database tables `daily_quiz_sets`, `daily_quiz_questions`, and `daily_quiz_attempts`. The background generator also maintains complete, evidence-verified sets in `daily_quiz_pool_batches` and `daily_quiz_pool_questions`. Unfinished pool work stays resumable across process restarts, while daily publication atomically claims one ready batch before using the verified archive emergency fallback.
-- Daily map game state is stored in `map_place_pool`, `daily_map_puzzles`, `daily_map_levels`, and `daily_map_guesses`.
-- Map selection blocks place types used in the previous three rounds by default; configure this with `FULTONS_DAILY_MAP_PLACE_TYPE_COOLDOWN_DAYS`. Explicit launch sequences can override the cooldown without weakening clue or evidence checks.
 - The Wordle implementation and word data live under `games/wordle/`. The root `wordle_game.py` file is a compatibility import for older scripts/tests. The local used-word tracker is stored at `games/wordle/used_words.txt`.
 - The former facts/history feature is retired. Its UI and runtime implementation
   have been removed, and its old API paths return `410 Gone` for a compatibility
@@ -190,45 +188,6 @@ python tools/evaluate_quiz_generator.py --eval-file data/training/quiz_eval_YYYY
 ```
 
 Do not upload a training file until the manifest and eval examples have been reviewed. The current deterministic validators and duplicate checks must remain in the generation path even when using a fine-tuned model.
-
-## Automatic map place selection
-
-Set `FULTONS_DAILY_MAP_AUTOMATIC_ENABLED=1`, keep the map scheduler and map AI
-generation enabled, and configure the server-only `MAP_AI_API_KEY` and
-`MAP_AI_MODEL`. The scheduler checks its queue every 15 minutes, including when
-today's games are already prepared. This mode takes precedence over the older
-controlled-catalogue generator.
-
-The service discovers new places, retrieves public source evidence and checked
-coordinates, writes three progressive clues, and performs a separate model
-verification against the retrieved passages. Local checks enforce source IDs,
-identity, coordinate agreement, map areas, clue format and repeat cooldowns.
-Passing rounds enter a persistent queue automatically; no routine manual
-promotion or hand-maintained place list is required. Machine checking reduces
-errors but is not a guarantee of factual accuracy.
-
-The queue targets seven eligible rounds. A maintenance wake performs at most
-four attempts before yielding to the next scheduler tick; this is not a daily
-generation limit. Unused entries expire after 35 days; used entries cannot
-publish twice. Each attempt has its own request bounds. Provider rate or quota
-responses pause replenishment until the provider's retry time, while available
-rounds remain usable. Publication consumes saved, checked clues without another
-model call. Rejected clue ladders feed back into later attempts, while a place
-with a different valid story or route can be reconsidered. The existing reviewed
-reserve is an optional one-time bootstrap and emergency fallback, not the source
-of automatic discovery.
-
-Queue entries, evidence verdicts and request accounting live in the production
-SQLite database (`automatic_map_*` tables); private source reports are stored
-beside it under `qa/automatic-map`. Publication and queue consumption share one
-transaction. Already published games and their guesses are preserved.
-
-To exercise discovery with no seed catalogue against a disposable initialized
-database, run:
-
-```bash
-python tools/automatic_map_pool.py --source-db data/qa/test.db --no-bootstrap
-```
 
 ## Checks
 

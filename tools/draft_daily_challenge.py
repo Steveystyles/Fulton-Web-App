@@ -41,13 +41,13 @@ CRITIC_SCHEMA = {"type": "object", "properties": {"passed": {"type": "boolean"},
 
 
 def challenge_provider_config():
-    """Reuse the Map Gemini project when it is available to this process."""
+    """Use the dedicated challenge Gemini project when it is available to this process."""
     config = daily_quiz.QuizConfig.from_env()
-    map_key = os.environ.get("MAP_AI_API_KEY", "").strip()
-    if map_key:
-        model = os.environ.get("MAP_AI_MODEL", "").strip() or "gemini-3.5-flash-lite"
-        critic = os.environ.get("MAP_AI_CRITIC_MODEL", "").strip() or model
-        config = replace(config, provider="gemini", gemini_api_key=map_key,
+    challenge_key = os.environ.get("CHALLENGE_GEMINI_API_KEY", "").strip()
+    if challenge_key:
+        model = os.environ.get("CHALLENGE_GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
+        critic = os.environ.get("CHALLENGE_GEMINI_CRITIC_MODEL", "").strip() or model
+        config = replace(config, provider="gemini", gemini_api_key=challenge_key,
                          generator_model=model, critic_model=critic)
     return daily_quiz.configured_provider_config(config)
 

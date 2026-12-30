@@ -15,62 +15,45 @@ const Login = lazy(() => import("../pages/Login").then((module) => ({ default: m
 const LocalOps = lazy(() =>
   import("../pages/LocalOps").then((module) => ({ default: module.LocalOps })),
 );
-const MapGame = lazy(() =>
-  import("../pages/MapGame").then((module) => ({ default: module.MapGame })),
-);
 const DailyChallenge = lazy(() => import("../pages/DailyChallenge").then((module) => ({ default: module.DailyChallengePage })));
 const Quiz = lazy(() => import("../pages/Quiz").then((module) => ({ default: module.Quiz })));
 const Wordle = lazy(() => import("../pages/Wordle").then((module) => ({ default: module.Wordle })));
 
-const mapTestHostnames = new Set([
-  "test.fultons-quiz.com",
-  "test.fultons-quiz.co.uk",
-  "fultons-promo.81-102-195-20.sslip.io",
-]);
-
-function isMapTestHostname(hostname: string) {
-  return mapTestHostnames.has(hostname);
-}
-
 function AppFrame({
   children,
   compact = false,
-  reviewMode = false,
 }: {
   children: ReactNode;
   compact?: boolean;
-  reviewMode?: boolean;
 }) {
   const { pathname } = useLocation();
   const frameRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  const wide = ["/", "/map", "/quiz", "/scores", "/scores/history"].includes(pathname);
-  const gameRoute = ["/wordle", "/quiz", "/map", "/challenge"].includes(pathname);
+  const wide = ["/", "/quiz", "/scores", "/scores/history"].includes(pathname);
+  const gameRoute = ["/wordle", "/quiz", "/challenge"].includes(pathname);
   useEffect(() => {
     const frame = frameRef.current;
     const header = headerRef.current;
     if (!frame || !header) return;
     const measure = () => {
       frame.style.setProperty("--app-header-height", `${header.getBoundingClientRect().height}px`);
-      frame.style.setProperty("--app-nav-height", pathname === "/map" ? "0px" : `${navRef.current?.getBoundingClientRect().height ?? 0}px`);
+      frame.style.setProperty("--app-nav-height", `${navRef.current?.getBoundingClientRect().height ?? 0}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(header);
     if (navRef.current) observer.observe(navRef.current);
     measure();
     return () => observer.disconnect();
-  }, [reviewMode, pathname]);
+  }, [pathname]);
   return (
     <div ref={frameRef} style={{ "--shell-width": wide ? "960px" : "430px" } as CSSProperties} className={`app-frame mx-auto flex min-h-dvh w-full ${wide ? "max-w-[960px]" : "max-w-[430px]"} flex-col bg-saints-paper shadow-2xl ring-1 ring-white/10`}>
       <div ref={headerRef} className="top-shell">
-        <Header reviewMode={reviewMode} />
+        <Header />
       </div>
       <div className="app-header-space shrink-0" aria-hidden="true" />
       <main
         id="main-content"
-        data-review={reviewMode}
-        data-game={pathname === "/map" ? "map" : undefined}
         className={[
           "app-main flex-1 px-3 sm:px-4",
           compact ? "pt-2" : "pt-4",
@@ -78,7 +61,7 @@ function AppFrame({
       >
         {children}
       </main>
-      {!reviewMode && gameRoute ? <GameNavigation navRef={navRef} /> : null}
+      {gameRoute ? <GameNavigation navRef={navRef} /> : null}
     </div>
   );
 }
@@ -95,37 +78,12 @@ export function AppRouter() {
   const { loading, user } = useAuth();
   const pathname =
     typeof window === "undefined" ? "/" : window.location.pathname.replace(/\/+$/, "") || "/";
-  const hostname =
-    typeof window === "undefined" ? "" : window.location.hostname.toLowerCase();
   const localOpsMode = pathname === "/ops";
-  const mapTestMode = isMapTestHostname(hostname);
 
   if (localOpsMode) {
     return (
       <Suspense fallback={<PageLoading />}>
         <LocalOps />
-      </Suspense>
-    );
-  }
-
-  if (mapTestMode) {
-    return (
-      <Suspense fallback={<PageLoading />}>
-      <BrowserRouter>
-        <div className="saints-shell-bg min-h-dvh overflow-x-hidden text-slate-950">
-          <Routes>
-            <Route
-              path="/map"
-              element={
-                <AppFrame compact reviewMode>
-                  <MapGame />
-                </AppFrame>
-              }
-            />
-            <Route path="*" element={<Navigate to="/map" replace />} />
-          </Routes>
-        </div>
-      </BrowserRouter>
       </Suspense>
     );
   }
@@ -194,15 +152,6 @@ export function AppRouter() {
             path="/leaderboard"
             element={<Navigate to="/scores" replace />}
           />
-          <Route
-            path="/map"
-            element={
-              <AppFrame compact>
-                <MapGame />
-              </AppFrame>
-            }
-          />
-          <Route path="/facts" element={<Navigate to="/map" replace />} />
           <Route path="/challenge" element={<AppFrame compact><DailyChallenge /></AppFrame>} />
           <Route
             path="/account"

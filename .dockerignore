@@ -12,4 +12,3 @@ node_modules
 tests
 *.log
 *.pid
-public/map-place-review.html

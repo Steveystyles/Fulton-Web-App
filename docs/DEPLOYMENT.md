@@ -379,10 +379,9 @@ not let an incorrect mount silently create a replacement database.
 
 ## 9. Daily content generation
 
-The quiz and map are player-facing routes. Quiz questions use opaque public
+The Daily Quiz and Name as Many are player-facing routes. Quiz questions use opaque public
 question/choice IDs, are graded by the server against an immutable published
-version, and reveal adjudication only after submission. Map clues and scoring
-progression are also server-controlled. Do not expose generation tokens or
+version, and reveal adjudication only after submission. Name as Many stores each player’s question positions and scores on the server. Do not expose generation tokens or
 internal review payloads to clients.
 
 The scheduler normally prepares future content. Production keeps evidence and
@@ -433,7 +432,7 @@ Before every production rollout:
   proof before rollout.
 - Confirm sufficient storage, a clean checkout, and a healthy current service.
 - After deployment, verify container health, the running digest/revision, login,
-  quiz/map submission, and rollback readiness.
+  quiz and challenge submission, and rollback readiness.
 
 The container runs as a non-root user with a read-only root filesystem, dropped
 capabilities, `no-new-privileges`, a PID limit, and only `/app/data` writable.

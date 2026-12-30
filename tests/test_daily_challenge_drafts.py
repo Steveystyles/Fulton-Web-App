@@ -218,23 +218,23 @@ class ChallengeDraftTests(unittest.TestCase):
                 self.assertEqual(search_evidence({"correct_answer": "Lev Yashin"}), [])
             self.assertEqual(web.call_count, 2)
 
-    def test_map_provider_takes_precedence_without_changing_quiz_settings(self):
-        settings = {"MAP_AI_API_KEY": "map-key", "MAP_AI_MODEL": "map-model",
-                    "MAP_AI_CRITIC_MODEL": "map-critic", "GEMINI_API_KEY": "quiz-key",
+    def test_challenge_provider_takes_precedence_without_changing_quiz_settings(self):
+        settings = {"CHALLENGE_GEMINI_API_KEY": "challenge-key", "CHALLENGE_GEMINI_MODEL": "challenge-model",
+                    "CHALLENGE_GEMINI_CRITIC_MODEL": "challenge-critic", "GEMINI_API_KEY": "quiz-key",
                     "AI_PROVIDER": "gemini", "AI_GENERATOR_MODEL": "quiz-model"}
         with patch.dict("os.environ", settings, clear=True):
             config = challenge_provider_config()
             self.assertEqual((config.gemini_api_key, config.generator_model, config.critic_model),
-                             ("map-key", "map-model", "map-critic"))
+                             ("challenge-key", "challenge-model", "challenge-critic"))
             self.assertEqual(daily_quiz.QuizConfig.from_env().gemini_api_key, "quiz-key")
 
-    def test_quiz_configuration_is_available_when_map_key_missing(self):
+    def test_quiz_configuration_is_available_when_challenge_key_missing(self):
         with patch.dict("os.environ", {"GEMINI_API_KEY": "quiz-key"}, clear=True):
             self.assertEqual(challenge_provider_config().gemini_api_key, "quiz-key")
 
-    def test_map_critic_defaults_to_the_map_generator(self):
-        with patch.dict("os.environ", {"MAP_AI_API_KEY": "map-key", "MAP_AI_MODEL": "map-model"}, clear=True):
-            self.assertEqual(challenge_provider_config().critic_model, "map-model")
+    def test_challenge_critic_defaults_to_the_generator(self):
+        with patch.dict("os.environ", {"CHALLENGE_GEMINI_API_KEY": "challenge-key", "CHALLENGE_GEMINI_MODEL": "challenge-model"}, clear=True):
+            self.assertEqual(challenge_provider_config().critic_model, "challenge-model")
 
     def request(self, role, prompt, schema):
         if role == "critic":

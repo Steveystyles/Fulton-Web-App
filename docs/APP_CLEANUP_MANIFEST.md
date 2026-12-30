@@ -67,10 +67,7 @@ Recovered map feedback state:
 
 - `server.py`: main API/static server and route owner.
 - `daily_quiz.py`: daily quiz generation, validation, storage, and provider logic.
-- `daily_map_game.py`: map game generation, selection, clue validation, scoring, and storage logic.
 - `data/fultons.db`: live local SQLite database. Do not merge this into JSON; it is the operational source of truth.
-- `tools/templates/map-place-review.html`: source template for the generated local
-  place/clue review page.
 - `dist/`: build output. It can be deleted and regenerated, but keep if using the local production server without rebuilding.
 
 ## Safe Archive Candidates
@@ -97,7 +94,7 @@ Completed in this cleanup pass.
   `history_fact_review_failures`, and `history_fact_prewarm_jobs`. Runtime no
   longer creates or uses these tables. Drop them only in a reviewed, backed-up
   offline database migration after the `410 Gone` compatibility release.
-- `daily_quiz.py` and `daily_map_game.py` are large root modules. They can be moved into a backend package later, but that is higher risk than the Wordle move because many tools/tests import them directly and both modules compute project paths.
+- `daily_quiz.py` is a large root module used by tools and tests that depend on its project paths.
 - `data/training` still contains many candidate-generation CSV/JSON runs. These are mostly experiment history, while the playable place bank now lives in `data/fultons.db`. Archive old candidate runs after confirming no current review batch still depends on them.
 
 ## Suggested Next Cleanup Pass

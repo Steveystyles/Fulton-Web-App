@@ -88,7 +88,7 @@ def existing_key():
 
 
 def existing_gemini_key():
-    key = local_setting("MAP_AI_API_KEY", "GEMINI_API_KEY")
+    key = local_setting("CHALLENGE_GEMINI_API_KEY", "GEMINI_API_KEY")
     if key:
         return key
     raise ValueError("A Gemini API key is missing from the environment and .env.local.")
@@ -118,8 +118,8 @@ class GeminiWriter:
 
 def configured_writer(provider="gemini", model=None, critic_model=None):
     if provider == "gemini":
-        selected = model or local_setting("CHALLENGE_GEMINI_MODEL", "MAP_AI_MODEL") or "gemini-3.5-flash-lite"
-        critic = critic_model or local_setting("CHALLENGE_GEMINI_CRITIC_MODEL", "MAP_AI_CRITIC_MODEL") or selected
+        selected = model or local_setting("CHALLENGE_GEMINI_MODEL") or "gemini-3.5-flash-lite"
+        critic = critic_model or local_setting("CHALLENGE_GEMINI_CRITIC_MODEL") or selected
         return GeminiWriter(existing_gemini_key(), selected, critic)
     if provider == "openai":
         selected = model or local_setting("CHALLENGE_OPENAI_MODEL") or "gpt-4.1-mini"

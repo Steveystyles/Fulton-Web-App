@@ -46,18 +46,12 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Allow app content to reflow instead of forcing a wider page. Map panning
-   remains inside Leaflet's own clipped viewport and is not disabled. */
 main, section, article, form, fieldset { min-width: 0; }
 input, select, textarea { max-width: 100%; }
 .app-frame, .app-main { min-width: 0; overflow-x: clip; }
 .app-header-space { height: var(--app-header-height, 4rem); }
 .app-main { padding-bottom: calc(var(--app-nav-height, 0px) + 1rem); }
-.app-main[data-review="true"] { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
-@media (max-width: 359px) and (max-height: 650px) {
-  .app-main[data-game="map"]:not([data-review="true"]) { padding-bottom: 0.25rem; }
-}
-.app-main [id], .app-main [tabindex="-1"], .map-pin-review { scroll-margin-top: calc(var(--app-header-height, 4rem) + 0.5rem); scroll-margin-bottom: calc(var(--app-nav-height, 0px) + 1rem); }
+.app-main [id], .app-main [tabindex="-1"] { scroll-margin-top: calc(var(--app-header-height, 4rem) + 0.5rem); scroll-margin-bottom: calc(var(--app-nav-height, 0px) + 1rem); }
 
 button,
 a {
@@ -153,105 +147,6 @@ input[type="date"] {
   animation: page-fade 190ms ease-out backwards;
 }
 
-.map-play-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-.map-clue-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
-.map-clue-actions[data-split="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.map-stage { height: min(clamp(200px, 50svh, 520px), var(--map-fit-height, 520px)); max-height: max(200px, calc(100svh - var(--app-header-height, 4rem) - 21rem)); }
-.map-viewport[data-expanded="true"] .map-stage { height: clamp(440px, 75svh, 780px); max-height: none; }
-.map-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 44px; gap: 0.375rem; }
-.map-tools[data-tool-count="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)) 44px; }
-.map-tool { display: flex; min-width: 0; min-height: 44px; align-items: center; justify-content: center; gap: 0.375rem; border: 1px solid #cbd5e1; border-radius: 0.625rem; padding: 0.375rem; color: #334155; background: #fff; font-size: 0.8125rem; font-weight: 700; line-height: 1.2; }
-.map-tool__short-label { display: none; }
-.map-tool[aria-pressed="true"] { color: #fff; background: #111827; border-color: #111827; }
-.map-tool:disabled { opacity: 0.5; }
-@media (max-width: 359px) {
-  .map-tool { flex-direction: column; gap: 0.125rem; padding: 0.1875rem; font-size: 0.6875rem; line-height: 1; }
-  .map-tool span { overflow-wrap: normal; white-space: nowrap; }
-  .map-tool__full-label { display: none; }
-  .map-tool__short-label { display: inline; }
-}
-.map-game-card { border-radius: 1rem; }
-.map-viewport .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
-@media (min-width: 760px) {
-  .map-play-layout { grid-template-columns: minmax(200px, 0.8fr) minmax(0, 1.8fr); align-items: start; }
-  .map-clues { grid-column: 1; grid-row: 1; }
-  .map-canvas { grid-column: 2; grid-row: 1; }
-  .map-result { grid-column: 1 / -1; }
-  .map-stage { height: clamp(360px, 56svh, 580px); max-height: none; }
-  .map-viewport[data-expanded="true"] .map-stage { height: clamp(560px, 78svh, 780px); }
-}
-
-.daily-map-pin {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: transparent;
-}
-
-.daily-map-pin span {
-  display: block;
-  width: 1.35rem;
-  height: 1.35rem;
-  border: 3px solid #ffffff;
-  border-radius: 999px;
-  box-shadow:
-    0 0.25rem 0.7rem rgba(5, 5, 5, 0.34),
-    0 0 0 2px rgba(5, 5, 5, 0.14);
-}
-
-.daily-map-pin--guess span {
-  background: #d71920;
-}
-
-.daily-map-pin--answer span {
-  background: #111114;
-}
-
-.daily-map-search-anchor {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  pointer-events: none;
-}
-
-.daily-map-search-anchor span {
-  display: block;
-  width: 100%;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.88);
-  color: #385570;
-  font-family: system-ui, sans-serif;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 18px;
-  text-align: center;
-  text-shadow:
-    -2px -2px 0 rgba(255, 255, 255, 0.96),
-    2px -2px 0 rgba(255, 255, 255, 0.96),
-    -2px 2px 0 rgba(255, 255, 255, 0.96),
-    2px 2px 0 rgba(255, 255, 255, 0.96),
-    0 1px 2px rgba(15, 23, 42, 0.18);
-  white-space: nowrap;
-}
-
-.daily-map-search-anchor::after {
-  content: none;
-}
-
-.leaflet-container {
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
-}
-
-.leaflet-control-attribution {
-  font-size: 0.56rem !important;
-  font-weight: 700;
-  opacity: 0.78;
-}
 
 .wordle-board-window {
   overscroll-behavior: contain;
@@ -985,7 +880,6 @@ input[type="date"] {
 }
 
 .game-navigation__link:hover { background: #edf0f2; }
-.game-navigation__destination { flex: 2; color: #19202a; font-size: 0.82rem; font-weight: 850; text-align: center; }
 .game-navigation__divider { width: 1px; height: 1.35rem; background: #dadddf; }
 
 @media (min-width: 760px) {
