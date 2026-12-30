@@ -376,6 +376,7 @@ class AuthenticationSafetyTests(unittest.TestCase):
             );
             """
         )
+        server.daily_challenge.initialize_database(conn)
         conn.execute(
             "INSERT INTO users VALUES (1, 'player', ?, 'user')",
             (server.hash_password("correct-password"),),
@@ -412,6 +413,9 @@ class AuthenticationSafetyTests(unittest.TestCase):
             "FROM audit_events"
         ).fetchone()
         self.assertEqual(sent[0][0], HTTPStatus.OK)
+        self.assertEqual([tuple(row) for row in conn.execute(
+            "SELECT level, started FROM daily_challenge_player_days WHERE user_id=1 ORDER BY level"
+        )], [(0, 0), (1, 0)])
         self.assertEqual(event["event_type"], "auth.login")
         self.assertEqual(event["actor_user_id"], 1)
         self.assertEqual(event["target_user_id"], 1)

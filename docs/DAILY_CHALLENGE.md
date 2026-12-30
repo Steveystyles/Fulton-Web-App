@@ -15,7 +15,9 @@ The separate Daily Quiz at `/quiz` offers six cards. Pick four to play. The loca
 
 ## Question selection
 
-The server stores one shared snapshot per date. Each player's progress is private. The selector prioritises unused lists, uses two different football topics, allows at most one cup-winners list a day and spaces unique records at least seven days apart. It gives Hard player records priority after a week without one. When fresh combinations run short, it favours the least recently used verified lists with a gap of at least 30 days.
+Easy and Hard each have a shared order. Players see the same questions in that order at their own pace. The first valid guess, even a wrong one, or Finish & Reveal marks that level as tried. At the next visit on a later UK date, only tried levels move forward by one question. Opening a question leaves its position unchanged. Missed days never skip questions.
+
+The selector adds a pair when a player reaches the end of the available questions. It prioritises unused lists, uses two different football topics per pair, allows at most one cup-winners list per pair and spaces unique records at least seven positions apart. It gives Hard player records priority after seven positions without one. When fresh combinations run short, it favours the least recently used verified lists with at least 30 positions between repeats.
 
 Production enables `CHALLENGE_FOOTBALL_BANK=1` and `CHALLENGE_BANK_MAINTENANCE=1` in Compose. At startup, the app validates and installs `deploy/name-as-many.json` in one transaction. The release contains 40 Easy and 80 Hard questions. The worker checks coverage at startup and every 24 hours, aiming for 30 fresh days plus a ten-day reserve. The game draws from SQLite even during a provider outage.
 

@@ -113,7 +113,7 @@ export function DailyChallengePage() {
           <span className="block font-black">{level.title}</span>
           <span className="block text-xs font-bold text-slate-600">{level.points} {level.points === 1 ? "pt" : "pts"}{weighted ? " each" : ""}</span>
           <span className="mt-1 block text-xs text-slate-600">{level.status === "locked" ? "Locked" :
-            level.status === "skipped" ? "Skipped" : `${level.count}/${level.required} ${level.status === "completed" ? "· Finished" : "found"}`}</span>
+            level.status === "skipped" ? "Skipped" : `${level.count}/${level.required} ${level.status === "completed" ? "· Finished" : level.started && !level.count ? "· Tried" : "found"}`}</span>
         </button>
       </li>)}
     </ol>
@@ -136,6 +136,9 @@ export function DailyChallengePage() {
           <span>{game.levels[question.level].earned} {game.levels[question.level].earned === 1 ? "pt" : "pts"}</span></p>
         <progress className="block h-2 w-full accent-emerald-700" aria-label="Answers found" value={question.accepted.length} max={question.required} />
       </div>}
+      {weighted && !game.levels[question.level].started && <p className="text-sm text-slate-600">
+        Try this question to unlock the next one at midnight UK time.
+      </p>}
       <form onSubmit={submit} className="space-y-3">
         <label htmlFor="challenge-answer" className="sr-only">Your answer</label>
         <div className="flex flex-wrap gap-2">
@@ -153,7 +156,7 @@ export function DailyChallengePage() {
       {!weighted && results && <details><summary className="cursor-pointer text-sm font-bold">Previous levels</summary>{results}</details>}
     </div> : <div className="space-y-4">
       <h2 className="text-xl font-black">Challenge finished</h2>
-      <p className="text-sm text-slate-600">Today's answers are below. A new challenge arrives at midnight UK time.</p>
+      <p className="text-sm text-slate-600">Your next questions unlock at midnight UK time.</p>
       {results}
       <DailyJourney current="challenge" summary={`Fulton's Name as Many ${game.date} · ${game.score}/${game.maxScore ?? 10} points`} />
     </div>}

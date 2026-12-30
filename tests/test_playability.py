@@ -34,6 +34,16 @@ class PlayabilityTests(unittest.TestCase):
         activities = playability.today_payload(self.conn, self.user, day)["activities"]
         self.assertEqual(next(activity for activity in activities if activity["id"] == "challenge")["status"], "completed")
 
+    def test_incorrect_guess_marks_the_game_in_progress_without_points(self):
+        day = "2026-09-09"
+        state = daily_challenge.payload(self.conn, self.user, day)
+        daily_challenge.submit(self.conn, self.user, day, state["questions"][0]["id"], "Wrong guess")
+        for user, expected in ((self.user, "continue"), (self.other, "ready")):
+            activities = playability.today_payload(self.conn, user, day)["activities"]
+            item = next(activity for activity in activities if activity["id"] == "challenge")
+            self.assertEqual(item["status"], expected)
+            self.assertEqual(item["score"], 0 if user == self.user else None)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
