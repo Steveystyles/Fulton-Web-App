@@ -178,8 +178,6 @@ try:
         "sessions",
         "daily_quiz_sets",
         "daily_quiz_questions",
-        "daily_map_puzzles",
-        "daily_map_levels",
     ):
         if table in tables:
             counts[table] = conn.execute(

@@ -24,7 +24,6 @@ SET_GEMINI_SCRIPT = DEPLOY_DIR / "set-gemini-key.ps1"
 JELLYFIN_BACKUP_SCRIPT = DEPLOY_DIR / "jellyfin-backup.sh"
 JELLYFIN_BACKUP_SERVICE = DEPLOY_DIR / "jellyfin-backup.service"
 JELLYFIN_BACKUP_TIMER = DEPLOY_DIR / "jellyfin-backup.timer"
-PROMO_COMPOSE_FILE = DEPLOY_DIR / "promo-test" / "compose.yaml"
 BUILD_WORKFLOW = PROJECT_DIR / ".github" / "workflows" / "build.yml"
 BANDIT_CONFIG = PROJECT_DIR / "bandit.yaml"
 BANDIT_BASELINE = PROJECT_DIR / "bandit-baseline.json"
@@ -422,11 +421,6 @@ class DeploymentScriptStaticTests(unittest.TestCase):
         cls.jellyfin_service = JELLYFIN_BACKUP_SERVICE.read_text(encoding="utf-8")
         cls.jellyfin_timer = JELLYFIN_BACKUP_TIMER.read_text(encoding="utf-8")
 
-    def test_production_image_includes_map_clue_editor(self) -> None:
-        dockerfile = (PROJECT_DIR / "Dockerfile").read_text(encoding="utf-8")
-        self.assertRegex(dockerfile, r"COPY[^\n]*server\.py[^\n]*map_clue_editor\.py")
-        self.assertRegex(dockerfile, r"COPY[^\n]*map_geocoding\.py[^\n]*map_story_pipeline\.py")
-
     def test_requires_full_sha_and_reviewed_reachability_override(self) -> None:
         self.assertIn("^[0-9a-f]{40}$", self.script)
         self.assertIn("merge-base --is-ancestor", self.script)
@@ -580,23 +574,8 @@ class DeploymentScriptStaticTests(unittest.TestCase):
         self.assertIn("os.replace(temporary, env_path)", key_rotation)
         self.assertIn("base64.b64decode", key_rotation)
 
-    def test_promo_api_is_only_on_an_internal_network(self) -> None:
-        promo = PROMO_COMPOSE_FILE.read_text(encoding="utf-8")
-        api_block = promo[promo.index("  promo-api:") : promo.index("  promo-test:")]
-        frontend_block = promo[promo.index("  promo-test:") : promo.index("\nnetworks:\n")]
-        self.assertIn("- promo-internal", api_block)
-        self.assertNotIn("- proxy", api_block)
-        self.assertIn("pull_policy: never", api_block)
-        self.assertIn('FULTONS_REQUIRE_EXISTING_DB: "1"', api_block)
-        self.assertIn('FULTONS_MIN_DB_USERS: "1"', api_block)
-        self.assertIn("- promo-internal", frontend_block)
-        self.assertIn("- proxy", frontend_block)
-        self.assertIn("promo-internal:\n    internal: true", promo)
-        self.assertIn("nginx:1.30.4-alpine@sha256:", promo)
-
     def test_release_workflow_smokes_exact_digest_before_signing_and_uses_peeled_shas(self) -> None:
         workflow = BUILD_WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("beta/daily-map-game", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn('cron: "23 4 * * 1"', workflow)
         self.assertIn("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", workflow)
@@ -685,7 +664,7 @@ class DeploymentScriptStaticTests(unittest.TestCase):
                     )
         self.assertEqual(set(scanned_files), production_python_files)
 
-        self.assertEqual(len(findings), 39)
+        self.assertEqual(len(findings), 29)
         self.assertEqual({result["issue_severity"] for result in findings}, {"MEDIUM"})
         self.assertEqual(
             {result["test_id"] for result in findings},
@@ -698,7 +677,7 @@ class DeploymentScriptStaticTests(unittest.TestCase):
                 )
                 for level in {"HIGH", "MEDIUM"}
             },
-            {"HIGH": 17, "MEDIUM": 22},
+            {"HIGH": 13, "MEDIUM": 16},
         )
         exact_sites = {
             (

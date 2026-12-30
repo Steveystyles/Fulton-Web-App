@@ -4,19 +4,16 @@
   "scanned_files": [
     "daily_challenge.py",
     "daily_challenge_bank.py",
-    "daily_map_game.py",
     "daily_quiz.py",
     "deploy/backup-retention.py",
     "deploy/backup_manager.py",
     "deploy/fultons-alert-monitor.py",
-    "deploy/promo-test/ensure_guest_session.py",
     "env_config.py",
     "games/__init__.py",
     "games/wordle/__init__.py",
     "games/wordle/game.py",
     "local_ops_server.py",
     "local_ops_settings.py",
-    "map_clue_editor.py",
     "ops_monitor.py",
     "playability.py",
     "quiz_board.py",
@@ -25,28 +22,17 @@
     "server.py",
     "tools/__init__.py",
     "tools/activate_builtin_difficulty.py",
-    "tools/automatic_map_pool.py",
-    "tools/build_map_clue_quality_model.py",
-    "tools/build_map_learning_profile.py",
-    "tools/build_map_selector_model.py",
-    "tools/build_map_selector_profile.py",
     "tools/build_quiz_learning_profile.py",
     "tools/challenge_difficulty.py",
     "tools/champions_final_scorers_pool.py",
     "tools/check_bandit_baseline.py",
     "tools/consolidate_training_data.py",
-    "tools/controlled_map_round.py",
-    "tools/correct_map_queue.py",
     "tools/discover_football_facts.py",
     "tools/discover_football_lists.py",
-    "tools/discover_map_places.py",
     "tools/discovery_evidence.py",
     "tools/draft_daily_challenge.py",
     "tools/evaluate_quiz_candidate_pipeline.py",
     "tools/evaluate_quiz_generator.py",
-    "tools/export_map_clue_review_training_data.py",
-    "tools/export_map_clue_training_data.py",
-    "tools/export_map_place_review_batch.py",
     "tools/export_quiz_training_data.py",
     "tools/export_reviewed_football_training_data.py",
     "tools/football_achievements.py",
@@ -55,30 +41,14 @@
     "tools/football_publication.py",
     "tools/football_results.py",
     "tools/general_records.py",
-    "tools/generate_ai_daily_map_round.py",
-    "tools/generate_ai_map_review_batch.py",
     "tools/generate_daily_quiz.py",
-    "tools/generate_map_place_candidates_with_ai.py",
-    "tools/import_map_place_bank.py",
-    "tools/install_map_reviewed_fallbacks.py",
-    "tools/install_map_training_seed.py",
     "tools/maintain_challenge_bank.py",
     "tools/maintain_discovery_bank.py",
     "tools/maintain_list_research.py",
-    "tools/map_clue_failure_log.py",
-    "tools/map_clue_quality_model.py",
-    "tools/map_geocoding.py",
-    "tools/map_launch_round.py",
-    "tools/map_selector_model.py",
-    "tools/map_story_pipeline.py",
-    "tools/openai_map_clue_finetune.py",
     "tools/openai_quiz_finetune.py",
-    "tools/preview_ai_map_round.py",
     "tools/preview_builtin_difficulty.py",
     "tools/reassess_builtin_bank.py",
     "tools/reassess_challenge_difficulty.py",
-    "tools/recover_map_review_feedback.py",
-    "tools/refresh_map_learning_profile.py",
     "tools/refresh_quiz_learning_profile.py",
     "tools/report_quiz_learning_impact.py",
     "tools/research_list_evidence.py",
@@ -88,80 +58,14 @@
     "tools/review_discovery_candidate.py",
     "tools/review_list_evidence.py",
     "tools/review_list_research.py",
-    "tools/review_map_queue.py",
-    "tools/rewrite_map_clues_with_ai.py",
     "tools/search_football_sources.py",
     "tools/single_football_records.py",
     "tools/source_list_drafting.py",
-    "tools/training_data_store.py",
     "tools/trial_list_discovery.py",
     "tools/young_world_cup_pool.py",
     "wordle_game.py"
   ],
   "findings": [
-    {
-      "filename": "daily_map_game.py",
-      "test_id": "B608",
-      "test_name": "hardcoded_sql_expressions",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "MEDIUM",
-      "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "cwe_id": 89,
-      "line_number": 3702,
-      "line_range": [
-        3702,
-        3703,
-        3704,
-        3705,
-        3706,
-        3707,
-        3708,
-        3709,
-        3710,
-        3711,
-        3712,
-        3713,
-        3714,
-        3715,
-        3716,
-        3717
-      ],
-      "col_offset": 12,
-      "end_col_offset": 8,
-      "code_sha256": "34ae9e4262b3adbdb52a648c446d24581d5f71b3cf6bb6f56cfc1e331fe8414a"
-    },
-    {
-      "filename": "daily_map_game.py",
-      "test_id": "B310",
-      "test_name": "blacklist",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "HIGH",
-      "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
-      "cwe_id": 22,
-      "line_number": 4651,
-      "line_range": [
-        4651
-      ],
-      "col_offset": 17,
-      "end_col_offset": 70,
-      "code_sha256": "a4e70135dafcbcf9ece4d329bf6075a5d12dfbd23c0cb3fd82b39a2c7def21a4"
-    },
-    {
-      "filename": "daily_map_game.py",
-      "test_id": "B310",
-      "test_name": "blacklist",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "HIGH",
-      "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
-      "cwe_id": 22,
-      "line_number": 4706,
-      "line_range": [
-        4706
-      ],
-      "col_offset": 17,
-      "end_col_offset": 70,
-      "code_sha256": "b25ff05561d068e71a7b5a7a7fd7d0a152d69cb79e3db99e70bbc2d6a488dff4"
-    },
     {
       "filename": "daily_quiz.py",
       "test_id": "B310",
@@ -443,13 +347,13 @@
       "issue_confidence": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
       "cwe_id": 89,
-      "line_number": 758,
+      "line_number": 561,
       "line_range": [
-        758
+        561
       ],
       "col_offset": 35,
       "end_col_offset": 65,
-      "code_sha256": "06bd0fa7ff95389fdfabff1ca5b684fb3d87927e4ce6a36d6459f3b1e15cef9b"
+      "code_sha256": "1e5d7871cd75ce15d2955334f5397b0febcbc4765668d1ca4337facb17805a74"
     },
     {
       "filename": "server.py",
@@ -459,19 +363,19 @@
       "issue_confidence": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
       "cwe_id": 89,
-      "line_number": 1807,
+      "line_number": 1534,
       "line_range": [
-        1807,
-        1808,
-        1809,
-        1810,
-        1811,
-        1812,
-        1813
+        1534,
+        1535,
+        1536,
+        1537,
+        1538,
+        1539,
+        1540
       ],
       "col_offset": 12,
       "end_col_offset": 14,
-      "code_sha256": "f1e08a473318f654926fe40feb01f8955c6d23e22aa11dc570fd894a01c4e017"
+      "code_sha256": "91013159039f73ec266c5ef6f2da702ec00b474f281dfba164b065952c6dddf7"
     },
     {
       "filename": "server.py",
@@ -481,13 +385,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
       "cwe_id": 22,
-      "line_number": 2437,
+      "line_number": 2164,
       "line_range": [
-        2437
+        2164
       ],
       "col_offset": 13,
       "end_col_offset": 66,
-      "code_sha256": "16f735a7b5123b7288ee0d360b8b23d15f47e6b831e32c1a75af069456c6250d"
+      "code_sha256": "c4b7ba746b0e0b8f4665b73973476bd7631168530dc20d3cec87c7c5d6cc5a3a"
     },
     {
       "filename": "server.py",
@@ -497,13 +401,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
       "cwe_id": 22,
-      "line_number": 2538,
+      "line_number": 2265,
       "line_range": [
-        2538
+        2265
       ],
       "col_offset": 9,
       "end_col_offset": 73,
-      "code_sha256": "78a93919c86af7574ddf753afbc66ee02ee80aed376349e2c6a31fd565454323"
+      "code_sha256": "32d8865e74008b6f6e0cde689b00e7eae4ebb91275f8df6e1bcf6dd1abaf26e9"
     },
     {
       "filename": "server.py",
@@ -513,19 +417,19 @@
       "issue_confidence": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
       "cwe_id": 89,
-      "line_number": 3434,
+      "line_number": 3121,
       "line_range": [
-        3434,
-        3435,
-        3436,
-        3437,
-        3438,
-        3439,
-        3440
+        3121,
+        3122,
+        3123,
+        3124,
+        3125,
+        3126,
+        3127
       ],
       "col_offset": 12,
       "end_col_offset": 8,
-      "code_sha256": "ac5ded052c7dd30dd644e6a7420ab353f32ca3aa8d16d05f7b3924786b9bda7f"
+      "code_sha256": "35fcc948cd0902388f34a24a8b47d6d92469ce59561bac776c1c1bd93d81893c"
     },
     {
       "filename": "server.py",
@@ -535,13 +439,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
       "cwe_id": 22,
-      "line_number": 3695,
+      "line_number": 3382,
       "line_range": [
-        3695
+        3382
       ],
       "col_offset": 9,
       "end_col_offset": 37,
-      "code_sha256": "83c3b88d920847a332e529112d2dd2cc95b00a4cfc227726fdd10d6d030137f2"
+      "code_sha256": "17877946735bceadd32fdbb19f99b4023cbcfdcff2f994676f2b220d63b3ba67"
     },
     {
       "filename": "server.py",
@@ -551,13 +455,13 @@
       "issue_confidence": "HIGH",
       "issue_text": "Using xml.etree.ElementTree.fromstring to parse untrusted XML data is known to be vulnerable to XML attacks. Replace xml.etree.ElementTree.fromstring with its defusedxml equivalent function or make sure defusedxml.defuse_stdlib() is called",
       "cwe_id": 20,
-      "line_number": 3702,
+      "line_number": 3389,
       "line_range": [
-        3702
+        3389
       ],
       "col_offset": 11,
       "end_col_offset": 42,
-      "code_sha256": "a226f413de9d27e26d75310cab7723b54d5b732c178c504d731a85214d028d72"
+      "code_sha256": "a2b76840c35d74c4b47f12bf731244d8b5b3dd1cfdb1a2ac6e4de10ec1f8a0e3"
     },
     {
       "filename": "tools/export_reviewed_football_training_data.py",
@@ -624,107 +528,6 @@
       "code_sha256": "e18b4d8dcbf90a2cc8e9e82d5e4b6e3d7f07b590d750bf83f18035fefb9cd774"
     },
     {
-      "filename": "tools/generate_ai_daily_map_round.py",
-      "test_id": "B310",
-      "test_name": "blacklist",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "HIGH",
-      "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
-      "cwe_id": 22,
-      "line_number": 829,
-      "line_range": [
-        829
-      ],
-      "col_offset": 13,
-      "end_col_offset": 41,
-      "code_sha256": "56b1015d9b23c9763b157337349c5b19beb9a9dd610b0c9438255597ddb0c077"
-    },
-    {
-      "filename": "tools/generate_ai_daily_map_round.py",
-      "test_id": "B310",
-      "test_name": "blacklist",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "HIGH",
-      "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
-      "cwe_id": 22,
-      "line_number": 876,
-      "line_range": [
-        876
-      ],
-      "col_offset": 9,
-      "end_col_offset": 45,
-      "code_sha256": "4805af16b03298b3988a4daa3a0234562665a45734a0f5acfc064c680ab437ae"
-    },
-    {
-      "filename": "tools/generate_ai_daily_map_round.py",
-      "test_id": "B608",
-      "test_name": "hardcoded_sql_expressions",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "MEDIUM",
-      "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "cwe_id": 89,
-      "line_number": 1907,
-      "line_range": [
-        1907,
-        1908
-      ],
-      "col_offset": 16,
-      "end_col_offset": 31,
-      "code_sha256": "0c93357026d39f063e1dbb166803b4ff70eb57581ab69e5df94a191915d4b27f"
-    },
-    {
-      "filename": "tools/install_map_reviewed_fallbacks.py",
-      "test_id": "B608",
-      "test_name": "hardcoded_sql_expressions",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "MEDIUM",
-      "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "cwe_id": 89,
-      "line_number": 93,
-      "line_range": [
-        93
-      ],
-      "col_offset": 22,
-      "end_col_offset": 48,
-      "code_sha256": "876a6ffd96656cac221a1543d1497234a71ff7f30a58dca311afdb4be5800925"
-    },
-    {
-      "filename": "tools/install_map_reviewed_fallbacks.py",
-      "test_id": "B608",
-      "test_name": "hardcoded_sql_expressions",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "MEDIUM",
-      "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "cwe_id": 89,
-      "line_number": 119,
-      "line_range": [
-        119
-      ],
-      "col_offset": 14,
-      "end_col_offset": 42,
-      "code_sha256": "3edf5ab47c3757876a39723fee46ec3bb37802be46d28ac73831ba916422858c"
-    },
-    {
-      "filename": "tools/map_launch_round.py",
-      "test_id": "B608",
-      "test_name": "hardcoded_sql_expressions",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "MEDIUM",
-      "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "cwe_id": 89,
-      "line_number": 156,
-      "line_range": [
-        156,
-        157,
-        158,
-        159,
-        160
-      ],
-      "col_offset": 16,
-      "end_col_offset": 40,
-      "code_sha256": "b19a340c398e58e6ac97a84efa7812685cc2081d70aad348a43aef3dea6f03c8"
-    },
-    {
       "filename": "tools/openai_quiz_finetune.py",
       "test_id": "B310",
       "test_name": "blacklist",
@@ -761,28 +564,6 @@
       "col_offset": 12,
       "end_col_offset": 8,
       "code_sha256": "fa50d44c7707293d05064685762eb3045008f8831a2fb1ebec9eb923779f4b85"
-    },
-    {
-      "filename": "tools/rewrite_map_clues_with_ai.py",
-      "test_id": "B608",
-      "test_name": "hardcoded_sql_expressions",
-      "issue_severity": "MEDIUM",
-      "issue_confidence": "MEDIUM",
-      "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "cwe_id": 89,
-      "line_number": 345,
-      "line_range": [
-        345,
-        346,
-        347,
-        348,
-        349,
-        350,
-        351
-      ],
-      "col_offset": 12,
-      "end_col_offset": 14,
-      "code_sha256": "887494282f728b5521afbbf809d5c892bc79b1ece01d0aac20831d0d22882e02"
     }
   ]
 }

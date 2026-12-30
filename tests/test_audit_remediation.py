@@ -4,11 +4,8 @@ import sqlite3
 import unittest
 
 import daily_quiz
-import daily_map_game
 import server
-from tools import discover_map_places as discovery
 from test_daily_quiz import valid_question
-import test_map_place_discovery
 
 
 class QuizEditorialTests(unittest.TestCase):
@@ -58,29 +55,3 @@ class QuizEditorialTests(unittest.TestCase):
         for index in range(20):
             daily_quiz.save_attempt(conn, quiz_date='2026-09-20', subject='football', difficulty='easy', attempt_number=index+1, provider='fixture', generated={'correct_answer': f'Club {index}'}, critic=None, passed=False, failure_reason='Unsupported premise.')
         self.assertEqual(len(daily_quiz.failed_answer_blocklist(conn, '2026-09-20', 'football')), 20)
-
-
-class MapEditorialTests(unittest.TestCase):
-    def test_failed_place_alias_punctuation_is_blocked(self):
-        for alias in ('Mont-Saint-Michel', 'Mont St. Michel', 'Mont Saint Michel'):
-            with self.subTest(alias=alias), self.assertRaises(ValueError):
-                discovery.reject_excluded_place([alias], ['Mont Saint-Michel'])
-
-    def test_stadium_cannot_hide_under_engineering(self):
-        fixture = test_map_place_discovery.DiscoveryTests()
-        source, _, pages, proposal = fixture.source_fixture()
-        pages['Target']['title'] = 'Panathenaic Stadium'
-        proposal['place_type'] = 'engineering'
-        with self.assertRaisesRegex(ValueError, 'stadium'):
-            discovery.resolve(proposal, source, [], [])
-        self.assertEqual(source.page.call_count, 1)
-
-    def test_historical_country_claim_does_not_make_current_country_ambiguous(self):
-        def claim(name, qualifiers=None):
-            return {'rank':'normal','qualifiers':qualifiers or {},'mainsnak':{'snaktype':'value','datavalue':{'value':{'id':name}}}}
-        entity={'claims':{'P17':[claim('Q15180', {'P582':[{}]}), claim('Q159')]}}
-        self.assertEqual(discovery.claim_values(entity,'P17'), [{'id':'Q159'}])
-
-    def test_static_material_hook_fails_shared_gate(self):
-        result = daily_map_game.local_map_clue_critique({'canonical_name':'Test Stadium'}, {'hard':'It is the only stadium in the world built entirely of marble.', 'medium':'This landmark is in Athens, the capital of Greece.', 'easy':'In central Athens, look east of the Zappeion Exhibition Hall.', 'reveal':'Test Stadium'})
-        self.assertTrue(any('construction material' in reason for reason in result['failure_reasons']))

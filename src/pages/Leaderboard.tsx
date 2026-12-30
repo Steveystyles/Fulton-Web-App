@@ -10,7 +10,6 @@ import {
   Hash,
   Info,
   LoaderCircle,
-  MapPinned,
   Medal,
   RefreshCw,
   Star,
@@ -392,11 +391,10 @@ function CurrentPlayerCard({
           </div>
         </div>
         <ContributionBar
-          mapPoints={player.weeklyMapPoints}
           quizPoints={player.weeklyQuizPoints}
           wordlePoints={player.weeklyWordlePoints}
         />
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <CompactScoreMetric
             icon={Hash}
             label="Wordle"
@@ -408,11 +406,6 @@ function CurrentPlayerCard({
             label="Quiz"
             value={player.weeklyQuizPoints}
             tone="red"
-          />
-          <CompactScoreMetric
-            icon={MapPinned}
-            label="Map"
-            value={player.weeklyMapPoints}
           />
           <CompactScoreMetric
             icon={TrendingUp}
@@ -476,25 +469,22 @@ function ScoreRow({
 }
 
 function ContributionBar({
-  mapPoints,
   quizPoints,
   wordlePoints,
 }: {
-  mapPoints: number;
   quizPoints: number;
   wordlePoints: number;
 }) {
-  const scoredPoints = quizPoints + wordlePoints + mapPoints;
+  const scoredPoints = quizPoints + wordlePoints;
   const segments = [
     { className: "bg-saints-black", label: "Wordle", points: wordlePoints },
     { className: "bg-saints-red", label: "Quiz", points: quizPoints },
-    { className: "bg-emerald-500", label: "Map", points: mapPoints },
   ];
   return (
     <div>
       <div
         className="flex h-3 overflow-hidden rounded-full bg-slate-100"
-        aria-label={`Rolling 7-day contribution: Wordle ${wordlePoints}, Quiz ${quizPoints}, Map ${mapPoints}`}
+        aria-label={`Rolling 7-day contribution: Wordle ${wordlePoints}, Quiz ${quizPoints}`}
       >
         {scoredPoints > 0
           ? segments.map((segment) => (
@@ -507,10 +497,9 @@ function ContributionBar({
             ))
           : null}
       </div>
-      <div className="mt-1 grid grid-cols-3 gap-1 text-[0.68rem] font-black uppercase tracking-normal text-slate-400">
+      <div className="mt-1 grid grid-cols-2 gap-1 text-[0.68rem] font-black uppercase tracking-normal text-slate-400">
         <span>Wordle {wordlePoints}</span>
-        <span className="text-center">Quiz {quizPoints}</span>
-        <span className="text-right">Map {mapPoints}</span>
+        <span className="text-right">Quiz {quizPoints}</span>
       </div>
     </div>
   );
@@ -617,7 +606,6 @@ function PlayerDetailDialog({
 
         <div className="mt-4 space-y-3">
           <ContributionBar
-            mapPoints={player.weeklyMapPoints}
             quizPoints={player.weeklyQuizPoints}
             wordlePoints={player.weeklyWordlePoints}
           />
@@ -641,16 +629,10 @@ function PlayerDetailDialog({
               detail={`${quizAccuracy(player)} accuracy from ${player.quizCorrect} correct answers`}
             />
             <DetailMetricRow
-              icon={MapPinned}
-              label="Map points"
-              value={`${player.mapPoints} pts`}
-              detail={`${player.mapPlayed} locked map guesses`}
-            />
-            <DetailMetricRow
               icon={Hash}
               label="All-time total"
               value={`${player.totalPoints} pts`}
-              detail="Permanent score across all games"
+              detail="Permanent Quiz and Wordle score"
             />
             <DetailMetricRow
               icon={TrendingUp}
@@ -679,7 +661,7 @@ function ScoreGuide() {
               How points work
             </h2>
             <p className="mt-1 text-[0.82rem] font-semibold leading-snug text-slate-500 min-[390px]:text-sm">
-              Your guide to earning points in Quiz, Wordle and Map.
+              Your guide to earning points in Quiz and Wordle.
             </p>
           </div>
           <div className="col-start-2 flex min-w-0 items-center self-center justify-self-start rounded-full border border-saints-red/35 bg-white px-3 py-2 text-saints-red min-[720px]:col-start-3 min-[720px]:row-start-1 min-[720px]:justify-self-end">
@@ -705,45 +687,6 @@ function ScoreGuide() {
                 variant={step.label === "Perfect round" ? "perfect" : "standard"}
               />
             ))}
-          </div>
-        </section>
-
-        <div className="h-px bg-slate-200" aria-hidden="true" />
-
-        <section className="space-y-4">
-          <GuideSectionTitle icon={MapPinned} title="Map" />
-          <p className="pl-10 text-[0.76rem] font-bold leading-snug text-slate-600 min-[390px]:text-sm">
-            One place each day. Lock the correct place; each reveal reduces the maximum score.
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <JourneyInfoCard
-              body="10 pts"
-              cardClassName="border-slate-200 bg-linear-to-br from-white via-white to-slate-50"
-              icon={Trophy}
-              iconClassName="bg-slate-100 text-slate-950 ring-1 ring-slate-200"
-              title="Hard clue"
-            />
-            <JourneyInfoCard
-              body="7 pts"
-              cardClassName="border-red-200 bg-linear-to-br from-white via-white to-red-50/70"
-              icon={CircleHelp}
-              iconClassName="bg-red-50 text-saints-red ring-1 ring-red-100"
-              title="Medium clue"
-            />
-            <JourneyInfoCard
-              body="5 pts"
-              cardClassName="border-emerald-200 bg-linear-to-br from-white via-white to-emerald-50/70"
-              icon={MapPinned}
-              iconClassName="bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100"
-              title="Easy clue"
-            />
-            <JourneyInfoCard
-              body="2 pts"
-              cardClassName="border-amber-200 bg-linear-to-br from-white via-white to-amber-50/70"
-              icon={Info}
-              iconClassName="bg-amber-50 text-amber-700 ring-1 ring-amber-100"
-              title="Place name"
-            />
           </div>
         </section>
 

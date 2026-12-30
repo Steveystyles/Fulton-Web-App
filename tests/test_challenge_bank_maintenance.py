@@ -338,15 +338,15 @@ class BankMaintenanceTests(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_gemini_is_default_and_keeps_generator_and_critic_separate(self):
-        with patch.dict(os.environ, {"MAP_AI_API_KEY": "map-test-key", "GEMINI_API_KEY": "quiz-test-key",
-                                     "MAP_AI_MODEL": "map-writer", "MAP_AI_CRITIC_MODEL": "map-critic"}, clear=True):
+        with patch.dict(os.environ, {"CHALLENGE_GEMINI_API_KEY": "challenge-test-key", "GEMINI_API_KEY": "quiz-test-key",
+                                     "CHALLENGE_GEMINI_MODEL": "challenge-writer", "CHALLENGE_GEMINI_CRITIC_MODEL": "challenge-critic"}, clear=True):
             writer = configured_writer()
         self.assertIsInstance(writer, GeminiWriter)
-        self.assertEqual(writer.provider.config.gemini_api_key, "map-test-key")
+        self.assertEqual(writer.provider.config.gemini_api_key, "challenge-test-key")
         with patch.object(writer.provider, "_request", return_value={"prompt": "Question"}) as request:
             writer("generate", "brief", {"type": "object"})
             writer("critic", "review", {"type": "object"})
-        self.assertEqual([call.args[0] for call in request.call_args_list], ["map-writer", "map-critic"])
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["challenge-writer", "challenge-critic"])
 
 
 if __name__ == "__main__":

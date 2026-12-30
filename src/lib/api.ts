@@ -1,9 +1,8 @@
 export type Role = "admin" | "mod" | "user";
 
-export type ActivityId = "wordle" | "quiz" | "map" | "challenge";
+export type ActivityId = "wordle" | "quiz" | "challenge";
 export type TodayResponse = {
-  date: string; mapRoundDate: string; nextRoundAt: string;
-  nextMapDates: string[];
+  date: string; nextRoundAt: string;
   activities: Array<{ id: ActivityId; title: string; href: string; status: "ready" | "continue" | "completed" | "unavailable"; score: number | null }>;
 };
 export type LeaguePlayer = {
@@ -62,22 +61,6 @@ export type AdminUser = User & {
   gamesPlayed: number;
   wins: number;
   losses: number;
-};
-
-export type AdminMapClueLevel = {
-  level: "easy" | "medium" | "hard";
-  placeId: number;
-  answer: string;
-  hard: string;
-  medium: string;
-  easy: string;
-  reveal: string;
-};
-
-export type AdminMapClues = {
-  date: string;
-  levels: AdminMapClueLevel[];
-  learning?: { ok: boolean; feedbackRows?: number; message?: string };
 };
 
 export type AdminOpsStatus = "healthy" | "degraded" | "offline" | "disabled";
@@ -404,106 +387,8 @@ export type AdminProductReport = {
   reserve: { cards: number; launchTarget: number };
 };
 
-export type Announcement = {
-  id: string;
-  kind: "daily-map-promo";
-};
-
 export type AuthResponse = {
   user: User;
-  availableAnnouncements: Announcement[];
-  pendingAnnouncements: Announcement[];
-};
-
-export type MapPoint = {
-  lat: number;
-  lng: number;
-};
-
-export type DailyMapGameResult = {
-  guessedPoint: MapPoint;
-  answerPoint: MapPoint;
-  distanceMeters: number;
-  distanceKm: number;
-  distanceFromCentreMeters: number;
-  gradedDistanceMeters: number;
-  gradedDistanceKm: number;
-  targetRadiusMeters: number;
-  insideTargetArea: boolean;
-  correct: boolean;
-  revealedHintCount: number;
-  score: number;
-  maxPoints: number;
-  band: string;
-  completedAt: string;
-  selectedPlace: {
-    name: string | null;
-  };
-  place: {
-    name: string;
-    countryCode: string;
-    admin1: string | null;
-    revealText: string;
-  };
-};
-
-export type DailyMapClue = {
-  id: "hard" | "medium" | "easy" | "name";
-  title: string;
-  text: string;
-  maxPoints: number;
-  revealsName?: boolean;
-};
-
-export type DailyMapAnchor = {
-  name: string;
-  point: MapPoint;
-  minHintCount: number;
-  minZoom: number;
-  maxZoom: number;
-  boundary?: {
-    type: "Polygon" | "MultiPolygon";
-    coordinates: unknown;
-  };
-  boundaryKind?: "administrative" | "guidance";
-  boundaryMinZoom?: number;
-};
-
-export type DailyMapGameLevel = {
-  id: number;
-  slug: QuizDifficulty;
-  title: string;
-  clues: DailyMapClue[];
-  mapAnchors: DailyMapAnchor[];
-  revealedHintCount: number;
-  submitted: boolean;
-  result?: DailyMapGameResult;
-};
-
-export type DailyMapGameResponse = {
-  date: string;
-  status: "published";
-  maxScore: number;
-  completedLevels: number;
-  levels: DailyMapGameLevel[];
-};
-
-export type DailyMapSnapOption = {
-  selectionId: string;
-  point: MapPoint;
-  clickedPoint: MapPoint;
-  snapped: boolean;
-  name: string;
-  kind: string;
-  distanceMeters: number;
-  snapRadiusMeters: number;
-  countryCode: string | null;
-  admin1: string | null;
-};
-
-export type DailyMapSnapSelection = DailyMapSnapOption & {
-  alternatives?: DailyMapSnapOption[];
-  selectedIndex?: number;
 };
 
 export type DailyChallenge = {
@@ -523,7 +408,6 @@ export type LeaderboardPlayer = {
   weeklyPoints: number;
   weeklyWordlePoints: number;
   weeklyQuizPoints: number;
-  weeklyMapPoints: number;
   totalPoints: number;
   wordlePoints: number;
   weeklyWordleDifficultyBonus: number;
@@ -534,8 +418,6 @@ export type LeaderboardPlayer = {
   quizMaxPoints: number;
   quizPlayed: number;
   quizCorrect: number;
-  mapPoints: number;
-  mapPlayed: number;
   currentStreak: number;
   bestStreak: number;
   wordleLevel: number;
@@ -552,7 +434,6 @@ export type LeaderboardResponse = {
     totalPoints: number;
     quizPlays: number;
     wordlePlays: number;
-    mapPlays: number;
     bestStreak: number;
   };
 };
@@ -769,28 +650,11 @@ export const api = {
   answerQuizCard(mode: "daily" | "practice", cardId: string, choiceId: string) {
     return request<{ board: QuizBoard; adjudication: QuizCardAdjudication }>("/api/quiz/board/answer", { method: "POST", body: jsonBody({ mode, cardId, choiceId }) });
   },
-  feedback(game: "quiz" | "map", rating: "fun" | "fair" | "too_hard" | "unclear") {
+  feedback(game: "quiz", rating: "fun" | "fair" | "too_hard" | "unclear") {
     return request<{ ok: boolean }>("/api/feedback", { method: "POST", body: jsonBody({ game, rating }) });
   },
   adminProductReport() {
     return request<AdminProductReport>("/api/admin/product-report");
-  },
-
-  adminMapClues(date?: string) {
-    const query = date ? `?date=${encodeURIComponent(date)}` : "";
-    return request<AdminMapClues>(`/api/admin/daily-map-clues${query}`);
-  },
-  reviseMapClues(payload: {
-    date: string;
-    level: AdminMapClueLevel["level"];
-    expectedPlaceId: number;
-    clues: Pick<AdminMapClueLevel, "hard" | "medium" | "easy" | "reveal">;
-    reason: string;
-  }) {
-    return request<AdminMapClues>("/api/admin/daily-map-clues", {
-      method: "POST",
-      body: jsonBody(payload),
-    });
   },
 
   today() {
@@ -827,45 +691,6 @@ export const api = {
     return request<{ result: DailyQuizResult }>("/api/daily-quiz/result", {
       method: "POST",
       body: jsonBody(payload),
-    });
-  },
-
-  acknowledgeAnnouncement(campaignId: string, action: "played" | "dismissed") {
-    return request<{ ok: boolean }>(
-      `/api/announcements/${encodeURIComponent(campaignId)}/acknowledge`,
-      {
-        method: "POST",
-        body: jsonBody({ action }),
-      },
-    );
-  },
-
-  dailyMapGame(date?: string) {
-    const query = date ? `?date=${encodeURIComponent(date)}` : "";
-    return request<DailyMapGameResponse>(`/api/daily-map-game${query}`);
-  },
-
-  snapDailyMapGuess(levelId: number, point: MapPoint, zoom?: number) {
-    return request<DailyMapSnapSelection>(`/api/daily-map-game/${levelId}/snap`, {
-      method: "POST",
-      body: jsonBody({ ...point, zoom }),
-    });
-  },
-
-  revealDailyMapClue(levelId: number, expectedRevealedHintCount: number) {
-    return request<{ level: DailyMapGameLevel }>(
-      `/api/daily-map-game/${levelId}/reveal`,
-      {
-        method: "POST",
-        body: jsonBody({ expectedRevealedHintCount }),
-      },
-    );
-  },
-
-  submitDailyMapGuess(levelId: number, selectionId: string) {
-    return request<{ result: DailyMapGameResult }>(`/api/daily-map-game/${levelId}/guess`, {
-      method: "POST",
-      body: jsonBody({ selectionId }),
     });
   },
 

@@ -18,7 +18,6 @@ pids
 *.pid.lock
 __pycache__/
 data/
-public/map-place-review.html
 used_words.txt
 games/wordle/used_words.txt
 

@@ -30,24 +30,12 @@ from urllib.parse import parse_qs, quote, quote_plus, urlparse
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
-import daily_map_game, map_clue_editor
 import daily_quiz
 import daily_challenge
 import quiz_board
 from env_config import env_bool, env_int, env_ip_networks
 from safe_http import read_bounded_response
-from tools import generate_ai_daily_map_round
-from tools import controlled_map_round
-from tools import automatic_map_pool
-from tools import build_map_selector_profile
-from tools import install_map_training_seed
-from tools import install_map_reviewed_fallbacks
-from tools import map_clue_quality_model
-from tools import map_selector_model
-from tools import refresh_map_learning_profile
 from tools import refresh_quiz_learning_profile
-from tools import rewrite_map_clues_with_ai as map_clue_rewriter
-from tools import training_data_store
 
 try:
     from zoneinfo import ZoneInfo
@@ -62,14 +50,6 @@ DB_PATH = DATA_DIR / "fultons.db"
 DIST_DIR = APP_DIR / "dist"
 SESSION_COOKIE = "fultons_session"
 CACHE_VERSION_COOKIE = "fultons_cache_version"
-MAP_PROMO_CAMPAIGN_ID = os.environ.get(
-    "FULTONS_MAP_PROMO_CAMPAIGN_ID",
-    "daily-map-launch-2026-08-04",
-).strip()
-MAP_PROMO_AVAILABLE_DATE = os.environ.get(
-    "FULTONS_MAP_PROMO_AVAILABLE_DATE",
-    "2026-08-04",
-).strip()
 CACHE_VERSION = (
     re.sub(r"[^A-Za-z0-9_.-]", "-", os.environ.get("FULTONS_BUILD_COMMIT", "local"))[:64]
     or "local"
@@ -132,62 +112,8 @@ DAILY_QUIZ_TRANSIENT_RETRY_INTERVAL_SEC = max(
         maximum=604_800,
     ),
 )
-DAILY_MAP_GAME_SCHEDULER_ENABLED = env_bool(
-    "FULTONS_DAILY_MAP_GAME_SCHEDULER_ENABLED", True
-)
-DAILY_MAP_FUTURE_REVIEW_ENABLED = env_bool(
-    "FULTONS_DAILY_MAP_FUTURE_REVIEW_ENABLED", False
-)
-DAILY_MAP_GAME_SCHEDULER_HOUR = env_int(
-    "FULTONS_DAILY_MAP_GAME_SCHEDULER_HOUR", 0, minimum=0, maximum=23
-)
-DAILY_MAP_GAME_SCHEDULER_MINUTE = env_int(
-    "FULTONS_DAILY_MAP_GAME_SCHEDULER_MINUTE", 2, minimum=0, maximum=59
-)
 DAILY_QUIZ_RECOVERY_HOUR = env_int(
     "FULTONS_DAILY_QUIZ_RECOVERY_HOUR", 20, minimum=0, maximum=23
-)
-DAILY_MAP_PREPARE_DAYS_AHEAD = env_int(
-    "FULTONS_DAILY_MAP_PREPARE_DAYS_AHEAD", 2, minimum=1, maximum=7
-)
-DAILY_MAP_GAME_RETRY_INTERVAL_SEC = env_int(
-    "FULTONS_DAILY_MAP_GAME_RETRY_INTERVAL_SEC", 300, minimum=60, maximum=604_800
-)
-DAILY_MAP_GAME_TRANSIENT_RETRY_INTERVAL_SEC = max(
-    DAILY_MAP_GAME_RETRY_INTERVAL_SEC,
-    env_int(
-        "FULTONS_DAILY_MAP_TRANSIENT_RETRY_INTERVAL_SEC",
-        3600,
-        minimum=60,
-        maximum=604_800,
-    ),
-)
-DAILY_MAP_AI_GENERATION_ENABLED = env_bool(
-    "FULTONS_DAILY_MAP_AI_GENERATION_ENABLED", True
-)
-DAILY_MAP_CONTROLLED_ENABLED = env_bool("FULTONS_DAILY_MAP_CONTROLLED_ENABLED", False)
-DAILY_MAP_AUTOMATIC_ENABLED = env_bool("FULTONS_DAILY_MAP_AUTOMATIC_ENABLED", False)
-DAILY_MAP_CONTROLLED_CATALOG = Path(os.environ.get("MAP_AI_CATALOG_PATH", "").strip() or controlled_map_round.DEFAULT_CATALOG)
-DAILY_MAP_AI_SHORTLIST_LIMIT = env_int(
-    "FULTONS_DAILY_MAP_AI_SHORTLIST_LIMIT", 24, minimum=4, maximum=500
-)
-DAILY_MAP_AI_MAX_CLUE_ATTEMPTS = env_int(
-    "FULTONS_DAILY_MAP_AI_MAX_CLUE_ATTEMPTS", 7, minimum=1, maximum=50
-)
-DAILY_MAP_AI_DISCOVER_COUNT = env_int(
-    "FULTONS_DAILY_MAP_AI_DISCOVER_COUNT", 4, minimum=0, maximum=100
-)
-DAILY_MAP_AI_DISCOVERY_ATTEMPTS = env_int(
-    "FULTONS_DAILY_MAP_AI_DISCOVERY_ATTEMPTS", 2, minimum=1, maximum=20
-)
-DAILY_MAP_AI_GENERATION_ROUNDS = env_int(
-    "FULTONS_DAILY_MAP_AI_GENERATION_ROUNDS", 3, minimum=1, maximum=6
-)
-DAILY_MAP_STADIUM_LAUNCH_DATE = os.environ.get(
-    "FULTONS_DAILY_MAP_STADIUM_LAUNCH_DATE", ""
-).strip()
-DAILY_MAP_STADIUM_LAUNCH_ROUNDS = env_int(
-    "FULTONS_DAILY_MAP_STADIUM_LAUNCH_ROUNDS", 3, minimum=0, maximum=30
 )
 NEWS_USER_AGENT = os.environ.get(
     "FULTONS_NEWS_USER_AGENT",
@@ -337,9 +263,6 @@ DATABASE_INITIALIZE_LOCK = threading.Lock()
 SQLITE_WAL_INITIALIZE_LOCK = threading.Lock()
 SQLITE_WAL_INITIALIZED_PATHS: set[str] = set()
 DAILY_QUIZ_OPERATION_LOCK = threading.Lock()
-DAILY_MAP_GAME_OPERATION_LOCK = threading.Lock()
-MAP_LEARNING_REFRESH_LOCK = threading.Lock()
-DAILY_MAP_AUTOMATIC_RETRY_AT: datetime | None = None
 
 sys.path.insert(0, str(PROJECT_DIR))
 sys.path.insert(0, str(APP_DIR))
@@ -380,129 +303,11 @@ def today_game_date() -> str:
     return datetime.now(SERVER_TZ).date().isoformat()
 
 
-def game_date_period_utc_bounds(period_start: str, period_end: str) -> tuple[str, str]:
-    """Return UTC instants bounding inclusive local game dates."""
-    start_date = date.fromisoformat(period_start)
-    end_exclusive_date = date.fromisoformat(period_end) + timedelta(days=1)
-    start_local = datetime.combine(start_date, datetime.min.time(), tzinfo=SERVER_TZ)
-    end_exclusive_local = datetime.combine(
-        end_exclusive_date,
-        datetime.min.time(),
-        tzinfo=SERVER_TZ,
-    )
-    return (
-        start_local.astimezone(timezone.utc).replace(microsecond=0).isoformat(),
-        end_exclusive_local.astimezone(timezone.utc).replace(microsecond=0).isoformat(),
-    )
-
-
 def safe_log(message: str) -> None:
     try:
         print(message, flush=True)
     except OSError:
         pass
-
-
-def refresh_map_learning_after_review(training_dir: Path) -> dict[str, Any]:
-    feedback_files = training_data_store.default_map_place_review_feedback_files(
-        training_dir
-    )
-    feedback_rows = training_data_store.read_map_place_review_feedback_rows(
-        feedback_files
-    )
-
-    selector_profile = build_map_selector_profile.build_profile(
-        feedback_rows,
-        source_files=feedback_files,
-    )
-    selector_profile_path = training_dir / "map_selector_profile_latest.json"
-    selector_profile_path.write_text(
-        json.dumps(selector_profile, indent=2, ensure_ascii=True),
-        encoding="utf-8",
-    )
-
-    selector_model = map_selector_model.fit_model(feedback_rows)
-    selector_model_path = training_dir / "map_selector_model_latest.json"
-    map_selector_model.save_model(selector_model, selector_model_path)
-
-    clue_model = map_clue_quality_model.build_model_from_training_dir(training_dir)
-    clue_model_path = training_dir / "map_clue_quality_model_latest.json"
-    map_clue_quality_model.save_model(clue_model, clue_model_path)
-
-    generation_profile_path = ""
-    generation_profile_validation: dict[str, Any] = {}
-    try:
-        generation_profile = refresh_map_learning_profile.build_candidate_profile(
-            negative_files=refresh_map_learning_profile.latest_negative_files(
-                training_dir
-            ),
-            failure_log_files=refresh_map_learning_profile.latest_failure_log_files(
-                training_dir
-            ),
-            review_rows_files=refresh_map_learning_profile.latest_review_rows_files(
-                training_dir
-            ),
-            place_review_feedback_files=feedback_files,
-            gold_examples_file=None,
-        )
-        generation_profile_validation = (
-            generation_profile.get("validation")
-            if isinstance(generation_profile.get("validation"), dict)
-            else {}
-        )
-        if generation_profile_validation.get("passed", False):
-            generation_profile_path = str(
-                training_dir / "map_learning_profile_latest.json"
-            )
-            Path(generation_profile_path).write_text(
-                json.dumps(generation_profile, indent=2, ensure_ascii=True),
-                encoding="utf-8",
-            )
-    except (OSError, ValueError, json.JSONDecodeError) as error:
-        generation_profile_validation = {
-            "passed": False,
-            "errors": [str(error)],
-        }
-
-    return {
-        "feedbackRowCount": len(feedback_rows),
-        "selectorModel": {
-            "path": str(selector_model_path),
-            "rowCount": selector_model.get("row_count", 0),
-            "trainingMae": selector_model.get("training_mae"),
-            "baselineMae": selector_model.get("baseline_mae"),
-        },
-        "clueQualityModel": {
-            "path": str(clue_model_path),
-            "rowCount": clue_model.get("row_count", 0),
-            "validation": clue_model.get("validation", {}),
-            "validationByLevel": clue_model.get("validation_by_level", {}),
-        },
-        "selectorProfilePath": str(selector_profile_path),
-        "generationProfilePath": generation_profile_path,
-        "generationProfileValidation": generation_profile_validation,
-    }
-
-
-def refresh_map_learning_from_corrections() -> dict[str, Any]:
-    """Replay durable admin corrections into training and rebuild the Map profiles."""
-    with MAP_LEARNING_REFRESH_LOCK:
-        with closing(connect_db()) as conn:
-            rows = map_clue_editor.correction_feedback_rows(conn)
-            conn.commit()
-        if not rows:
-            return {"ok": True, "feedbackRows": 0}
-        training_dir = DATA_DIR / "training"
-        training_data_store.merge_map_place_review_feedback_rows(
-            training_data_store.consolidated_map_place_review_feedback_file(training_dir),
-            rows,
-            source_file="admin-map-clue-corrections",
-        )
-        summary = refresh_map_learning_after_review(training_dir)
-        validation = summary.get("generationProfileValidation") or {}
-        if not validation.get("passed"):
-            raise RuntimeError("Map generation profile did not pass validation.")
-        return {"ok": True, "feedbackRows": len(rows)}
 
 
 def is_loopback_ip(value: str) -> bool:
@@ -744,8 +549,6 @@ def internal_ops_summary_payload() -> dict[str, Any]:
             "daily_quiz_sets",
             "daily_quiz_questions",
             "daily_quiz_attempts",
-            "daily_map_puzzles",
-            "daily_map_levels",
             "quiz_results",
             "wordle_results",
         ):
@@ -760,15 +563,6 @@ def internal_ops_summary_payload() -> dict[str, Any]:
         today_quiz = ops_quiz_preview(conn, today_date)
         tomorrow_quiz = ops_quiz_preview(conn, tomorrow_date)
         quiz_pool = daily_quiz.quiz_pool_status(conn)
-        current_map_date = daily_map_game.active_map_round_date(today_date)
-        next_day_map_date = daily_map_game.active_map_round_date(tomorrow_date)
-        today_map = daily_map_game.puzzle_status(conn, current_map_date)
-        tomorrow_map = daily_map_game.puzzle_status(conn, next_day_map_date)
-        queue_exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automatic_map_entries'").fetchone()
-        if queue_exists:
-            tests.append(ops_map_reserve_test(conn))
-            tests.extend(ops_map_published_clue_quality_test(conn, puzzle_date)
-                         for puzzle_date in dict.fromkeys((current_map_date, next_day_map_date)))
         tests.append(
             {
                 "id": "quiz_pool",
@@ -829,19 +623,6 @@ def internal_ops_summary_payload() -> dict[str, Any]:
             "detail": f"{tomorrow_status} / accepted {tomorrow_quiz.get('acceptedQuestions', 0)}",
         }
     )
-    for test_id, label, map_status in (
-        ("today_map", "Current map round", today_map),
-        ("tomorrow_map", "Next day map round", tomorrow_map),
-    ):
-        map_test = ops_map_readiness_test(test_id, current_map_date if test_id == "today_map" else next_day_map_date, label, map_status)
-        tests.append(
-            {
-                "id": map_test["id"],
-                "label": map_test["label"],
-                "status": map_test["status"],
-                "detail": map_test["detail"],
-            }
-        )
     return {
         "ok": bool(storage["ok"]),
         "generatedAt": utc_now(),
@@ -880,18 +661,12 @@ def internal_ops_summary_payload() -> dict[str, Any]:
                 "tableCounts": table_counts,
                 "todayQuiz": today_quiz,
                 "tomorrowQuiz": tomorrow_quiz,
-                "todayMap": today_map,
-                "tomorrowMap": tomorrow_map,
                 "userCount": user_count,
             },
         },
         "quiz": {
             "today": today_quiz,
             "tomorrow": tomorrow_quiz,
-        },
-        "map": {
-            "today": today_map,
-            "tomorrow": tomorrow_map,
         },
         "tests": tests,
         "errors": [],
@@ -1073,15 +848,6 @@ def _initialize_database_locked() -> None:
             CREATE INDEX IF NOT EXISTS idx_audit_events_actor_created_at
             ON audit_events (actor_user_id, created_at DESC);
 
-            CREATE TABLE IF NOT EXISTS user_announcement_acknowledgements (
-                user_id INTEGER NOT NULL,
-                campaign_id TEXT NOT NULL,
-                action TEXT NOT NULL CHECK (action IN ('played', 'dismissed')),
-                acknowledged_at TEXT NOT NULL,
-                PRIMARY KEY (user_id, campaign_id),
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-            );
-
             CREATE TABLE IF NOT EXISTS daily_wordle_games (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 game_date TEXT NOT NULL UNIQUE,
@@ -1238,7 +1004,6 @@ def _initialize_database_locked() -> None:
                 "2026-08-16-lock-released-daily-quizzes",
                 backfill_released_quiz_locks,
             )
-            daily_map_game.initialize_database(conn)
             user_count = conn.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
             if user_count == 0:
                 bootstrap_error = validate_bootstrap_admin()
@@ -1329,46 +1094,8 @@ def user_payload(row: sqlite3.Row) -> dict[str, Any]:
     return {"id": row["id"], "username": row["username"], "role": effective_user_role(row)}
 
 
-def map_promo_is_available() -> bool:
-    if not MAP_PROMO_CAMPAIGN_ID:
-        return False
-    try:
-        available_date = date.fromisoformat(MAP_PROMO_AVAILABLE_DATE)
-        current_date = date.fromisoformat(today_game_date())
-    except ValueError:
-        return False
-    return current_date >= available_date
-
-
-def available_announcements() -> list[dict[str, str]]:
-    if not map_promo_is_available():
-        return []
-    return [{"id": MAP_PROMO_CAMPAIGN_ID, "kind": "daily-map-promo"}]
-
-
-def pending_announcements(conn: sqlite3.Connection, user_id: int) -> list[dict[str, str]]:
-    announcements = available_announcements()
-    if not announcements:
-        return []
-    acknowledged = conn.execute(
-        """
-        SELECT 1
-        FROM user_announcement_acknowledgements
-        WHERE user_id = ? AND campaign_id = ?
-        """,
-        (user_id, MAP_PROMO_CAMPAIGN_ID),
-    ).fetchone()
-    if acknowledged is not None:
-        return []
-    return announcements
-
-
 def auth_payload(conn: sqlite3.Connection, user: sqlite3.Row) -> dict[str, Any]:
-    return {
-        "user": user_payload(user),
-        "availableAnnouncements": available_announcements(),
-        "pendingAnnouncements": pending_announcements(conn, int(user["id"])),
-    }
+    return {"user": user_payload(user)}
 
 
 def admin_user_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -2653,7 +2380,6 @@ def word_definition(word: str) -> dict[str, Any]:
     return result
 
 
-
 def score_quiz_adjudications(
     questions: list[dict[str, Any]],
     adjudications: list[dict[str, Any]],
@@ -2998,10 +2724,6 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
     period_start = (
         datetime.strptime(period_end, "%Y-%m-%d").date() - timedelta(days=6)
     ).isoformat()
-    map_period_start_utc, map_period_end_exclusive_utc = game_date_period_utc_bounds(
-        period_start,
-        period_end,
-    )
     rows = conn.execute(
         """
         WITH wordle_scored_results AS (
@@ -3066,27 +2788,6 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
             FROM all_quiz_results
             WHERE game_date >= ? AND game_date <= ?
             GROUP BY user_id
-        ),
-        map_scores AS (
-            SELECT
-                user_id,
-                SUM(score) AS points,
-                COUNT(*) AS played
-            FROM daily_map_guesses
-            GROUP BY user_id
-        ),
-        weekly_map_scores AS (
-            SELECT
-                daily_map_guesses.user_id,
-                SUM(daily_map_guesses.score) AS points
-            FROM daily_map_guesses
-            INNER JOIN daily_map_levels
-                ON daily_map_levels.id = daily_map_guesses.level_id
-            INNER JOIN daily_map_puzzles
-                ON daily_map_puzzles.id = daily_map_levels.puzzle_id
-            WHERE julianday(daily_map_guesses.completed_at) >= julianday(?)
-                AND julianday(daily_map_guesses.completed_at) < julianday(?)
-            GROUP BY daily_map_guesses.user_id
         )
         SELECT
             users.id,
@@ -3101,27 +2802,20 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
             COALESCE(weekly_quiz_scores.points, 0) AS weekly_quiz_points,
             COALESCE(quiz_scores.max_points, 0) AS quiz_max_points,
             COALESCE(quiz_scores.played, 0) AS quiz_played,
-            COALESCE(quiz_scores.correct_count, 0) AS quiz_correct,
-            COALESCE(map_scores.points, 0) AS map_points,
-            COALESCE(weekly_map_scores.points, 0) AS weekly_map_points,
-            COALESCE(map_scores.played, 0) AS map_played
+            COALESCE(quiz_scores.correct_count, 0) AS quiz_correct
         FROM users
         LEFT JOIN wordle_scores ON wordle_scores.user_id = users.id
         LEFT JOIN weekly_wordle_scores ON weekly_wordle_scores.user_id = users.id
         LEFT JOIN quiz_scores ON quiz_scores.user_id = users.id
         LEFT JOIN weekly_quiz_scores ON weekly_quiz_scores.user_id = users.id
-        LEFT JOIN map_scores ON map_scores.user_id = users.id
-        LEFT JOIN weekly_map_scores ON weekly_map_scores.user_id = users.id
         ORDER BY
             (
                 COALESCE(weekly_wordle_scores.points, 0)
                 + COALESCE(weekly_quiz_scores.points, 0)
-                + COALESCE(weekly_map_scores.points, 0)
             ) DESC,
             (
                 COALESCE(wordle_scores.points, 0)
                 + COALESCE(quiz_scores.points, 0)
-                + COALESCE(map_scores.points, 0)
             ) DESC,
             COALESCE(wordle_scores.wins, 0) DESC,
             LOWER(users.username)
@@ -3132,8 +2826,6 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
             period_end,
             period_start,
             period_end,
-            map_period_start_utc,
-            map_period_end_exclusive_utc,
         ),
     ).fetchall()
 
@@ -3156,12 +2848,10 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
                 "id": row["id"],
                 "username": row["username"],
                 "weeklyPoints": row["weekly_wordle_points"]
-                + row["weekly_quiz_points"]
-                + row["weekly_map_points"],
+                + row["weekly_quiz_points"],
                 "weeklyWordlePoints": row["weekly_wordle_points"],
                 "weeklyQuizPoints": row["weekly_quiz_points"],
-                "weeklyMapPoints": row["weekly_map_points"],
-                "totalPoints": row["wordle_points"] + row["quiz_points"] + row["map_points"],
+                "totalPoints": row["wordle_points"] + row["quiz_points"],
                 "wordlePoints": row["wordle_points"],
                 "weeklyWordleDifficultyBonus": row["weekly_wordle_difficulty_bonus"],
                 "wordleDifficultyBonus": row["wordle_difficulty_bonus"],
@@ -3171,8 +2861,6 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
                 "quizMaxPoints": row["quiz_max_points"],
                 "quizPlayed": row["quiz_played"],
                 "quizCorrect": row["quiz_correct"],
-                "mapPoints": row["map_points"],
-                "mapPlayed": row["map_played"],
                 "currentStreak": streak["current"],
                 "bestStreak": streak["best"],
                 "wordleLevel": difficulty_for_streak(level_progress["current"]),
@@ -3190,7 +2878,6 @@ def leaderboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
             "totalPoints": sum(player["totalPoints"] for player in players),
             "quizPlays": sum(player["quizPlayed"] for player in players),
             "wordlePlays": sum(player["wordlePlayed"] for player in players),
-            "mapPlays": sum(player["mapPlayed"] for player in players),
             "bestStreak": max((player["bestStreak"] for player in players), default=0),
         },
     }
@@ -4168,417 +3855,6 @@ def start_weekly_product_summary_scheduler() -> None:
     threading.Thread(target=weekly_product_summary_loop, daemon=True).start()
 
 
-def next_daily_map_game_run(now: datetime | None = None) -> datetime:
-    tz = server_timezone()
-    local_now = now.astimezone(tz) if now is not None else datetime.now(tz)
-    next_run = local_now.replace(
-        hour=DAILY_MAP_GAME_SCHEDULER_HOUR,
-        minute=DAILY_MAP_GAME_SCHEDULER_MINUTE,
-        second=0,
-        microsecond=0,
-    )
-    if next_run <= local_now:
-        next_run += timedelta(days=1)
-    return next_run
-
-
-def active_daily_map_game_dates(now: datetime | None = None) -> list[str]:
-    tz = server_timezone()
-    local_now = now.astimezone(tz) if now is not None else datetime.now(tz)
-    today = local_now.date()
-    return [
-        (today + timedelta(days=offset)).isoformat()
-        for offset in range(DAILY_MAP_PREPARE_DAYS_AHEAD + 1)
-    ]
-
-
-def daily_map_date_is_requestable(puzzle_date: str) -> bool:
-    return DAILY_MAP_FUTURE_REVIEW_ENABLED or puzzle_date <= today_game_date()
-
-
-def daily_map_level_is_requestable(conn: sqlite3.Connection, level_id: int) -> bool:
-    row = conn.execute(
-        """SELECT p.puzzle_date FROM daily_map_levels l
-           JOIN daily_map_puzzles p ON p.id=l.puzzle_id WHERE l.id=?""",
-        (level_id,),
-    ).fetchone()
-    return (
-        row is not None
-        and date.fromisoformat(str(row["puzzle_date"])).weekday() in {2, 5}
-        and (
-            (DAILY_MAP_FUTURE_REVIEW_ENABLED and daily_map_date_is_requestable(str(row["puzzle_date"])))
-            or str(row["puzzle_date"]) == daily_map_game.playable_map_round_date(conn, today_game_date())
-        )
-    )
-
-
-def daily_map_submission_date(conn: sqlite3.Connection, level_id: int) -> str:
-    if not DAILY_MAP_FUTURE_REVIEW_ENABLED:
-        return daily_map_game.playable_map_round_date(conn, today_game_date())
-    row = conn.execute(
-        """
-        SELECT daily_map_puzzles.puzzle_date
-        FROM daily_map_levels
-        INNER JOIN daily_map_puzzles
-            ON daily_map_puzzles.id = daily_map_levels.puzzle_id
-        WHERE daily_map_levels.id = ?
-        """,
-        (level_id,),
-    ).fetchone()
-    return str(row["puzzle_date"]) if row is not None else today_game_date()
-
-
-def daily_map_launch_preferred_place_type(puzzle_date: str) -> str | None:
-    if not DAILY_MAP_STADIUM_LAUNCH_DATE or DAILY_MAP_STADIUM_LAUNCH_ROUNDS <= 0:
-        return None
-    launch_date = datetime.strptime(
-        daily_map_game.valid_game_date(DAILY_MAP_STADIUM_LAUNCH_DATE),
-        "%Y-%m-%d",
-    ).date()
-    target_date = datetime.strptime(
-        daily_map_game.valid_game_date(puzzle_date),
-        "%Y-%m-%d",
-    ).date()
-    launch_index = (target_date - launch_date).days
-    if 0 <= launch_index < DAILY_MAP_STADIUM_LAUNCH_ROUNDS:
-        return "stadium"
-    return None
-
-
-def publish_reviewed_daily_map_fallback(
-    conn: sqlite3.Connection,
-    *,
-    puzzle_date: str,
-    required_place_type: str | None,
-    ai_failure_reason: str,
-    preserve_published: bool = False,
-) -> dict[str, Any]:
-    # The generator checks publication after acquiring its database write lock.
-    # Automatic callers must also preserve rounds published by another process.
-    result = daily_map_game.generate_daily_map_game(
-        conn,
-        puzzle_date=puzzle_date,
-        force=not preserve_published,
-        required_place_type=required_place_type,
-        log=lambda message: safe_log(f"Daily map fallback: {message}"),
-    )
-    if result.get("status") != "published" and required_place_type:
-        safe_log(
-            f"Daily map fallback has no unused {required_place_type} for {puzzle_date}; "
-            "trying any reviewed place."
-        )
-        result = daily_map_game.generate_daily_map_game(
-            conn,
-            puzzle_date=puzzle_date,
-            force=not preserve_published,
-            log=lambda message: safe_log(f"Daily map fallback: {message}"),
-        )
-    if result.get("status") == "published":
-        safe_log(
-            f"Daily map fallback published a reviewed round for {puzzle_date} "
-            f"after AI failure: {ai_failure_reason}"
-        )
-        return result
-
-    fallback_reason = str(result.get("failureReason") or "No reviewed fallback was available.")
-    daily_map_game.set_puzzle_status(
-        conn,
-        puzzle_date,
-        "failed",
-        failure_reason=(
-            f"{ai_failure_reason}; reviewed fallback failed: {fallback_reason}"
-        ),
-    )
-    return daily_map_game.puzzle_status(conn, puzzle_date)
-
-
-def generate_daily_map_game_for_date(
-    conn: sqlite3.Connection,
-    *,
-    puzzle_date: str,
-    force: bool = False,
-    preferred_place_id: int | None = None,
-) -> dict[str, Any]:
-    normalized_date = daily_map_game.valid_game_date(puzzle_date)
-    required_place_type = daily_map_launch_preferred_place_type(normalized_date)
-    existing = daily_map_game.puzzle_status(conn, normalized_date)
-    if existing["status"] == "published" and not force:
-        return existing
-    if not DAILY_MAP_AI_GENERATION_ENABLED or preferred_place_id is not None:
-        return daily_map_game.generate_daily_map_game(
-            conn,
-            puzzle_date=normalized_date,
-            force=force,
-            preferred_place_id=preferred_place_id,
-            allow_recent_preferred_place=preferred_place_id is not None,
-            log=lambda message: safe_log(f"Daily map game: {message}"),
-        )
-
-    if DAILY_MAP_AUTOMATIC_ENABLED:
-        if existing["status"] == "published":
-            return existing
-        try:
-            return automatic_map_pool.publish(conn, puzzle_date=normalized_date)
-        except Exception as error:
-            safe_log(f"Automatic map queue unavailable for {normalized_date}: {type(error).__name__}")
-            return publish_reviewed_daily_map_fallback(
-                conn, puzzle_date=normalized_date, required_place_type=required_place_type,
-                ai_failure_reason=f"Automatic map queue unavailable: {type(error).__name__}",
-                preserve_published=True,
-            )
-
-    if DAILY_MAP_CONTROLLED_ENABLED:
-        # Published rounds remain immutable in this mode, including force requests.
-        if existing["status"] == "published":
-            return existing
-        try:
-            controlled_provider = controlled_map_round.ControlledProvider.from_runtime_env()
-            generated = controlled_map_round.generate_and_publish(
-                conn, puzzle_date=normalized_date, provider=controlled_provider, catalog=DAILY_MAP_CONTROLLED_CATALOG,
-            )
-            safe_log(f"Daily map controlled generation completed for {normalized_date} in {generated['request_count']} request(s).")
-            return dict(generated["publish_result"])
-        except Exception as error:
-            safe_log(f"Daily map controlled generation failed for {normalized_date}: {type(error).__name__}")
-            return publish_reviewed_daily_map_fallback(
-                conn, puzzle_date=normalized_date, required_place_type=required_place_type,
-                ai_failure_reason=f"Controlled generation failed: {type(error).__name__}",
-            )
-
-    try:
-        provider = map_clue_rewriter.ConfiguredMapClueProvider.from_env()
-    except Exception as error:
-        reason = f"AI map provider failed: {error}"
-        safe_log(f"Daily map AI provider failed for {normalized_date}: {error}")
-        return publish_reviewed_daily_map_fallback(
-            conn,
-            puzzle_date=normalized_date,
-            required_place_type=required_place_type,
-            ai_failure_reason=reason,
-        )
-
-    generation_rounds = (
-        DAILY_MAP_AI_GENERATION_ROUNDS if DAILY_MAP_AI_DISCOVER_COUNT > 0 else 1
-    )
-    excluded_discovery_names: set[str] = set()
-    generation_failures: list[str] = []
-    for generation_round in range(1, generation_rounds + 1):
-        eligible_place_ids: set[int] | None = None
-        eligible_names: set[str] | None = None
-        if DAILY_MAP_AI_DISCOVER_COUNT > 0:
-            try:
-                discovery = generate_ai_daily_map_round.discover_uncurated_candidates(
-                    db_path=DB_PATH,
-                    provider=provider,
-                    puzzle_date=normalized_date,
-                    count=DAILY_MAP_AI_DISCOVER_COUNT,
-                    max_attempts=DAILY_MAP_AI_DISCOVERY_ATTEMPTS,
-                    excluded_names=set(excluded_discovery_names),
-                    required_place_type=required_place_type,
-                )
-                eligible_place_ids = set(discovery.get("candidate_place_ids") or []) or None
-                eligible_names = set(discovery["candidate_names"])
-                safe_log(
-                    "Daily map AI: discovered "
-                    f"{discovery['accepted_count']} eligible candidates "
-                    f"({len(eligible_place_ids or [])} resolved places) for {normalized_date} "
-                    f"on generation round {generation_round}/{generation_rounds}."
-                )
-            except Exception as error:
-                generation_failures.append(f"discovery round {generation_round}: {error}")
-                safe_log(
-                    f"Daily map AI discovery failed for {normalized_date} on round "
-                    f"{generation_round}/{generation_rounds}: {error}"
-                )
-                break
-
-        try:
-            generated = generate_ai_daily_map_round.generate_round(
-                conn,
-                provider=provider,
-                puzzle_date=normalized_date,
-                shortlist_limit=DAILY_MAP_AI_SHORTLIST_LIMIT,
-                max_clue_attempts=DAILY_MAP_AI_MAX_CLUE_ATTEMPTS,
-                eligible_place_ids=eligible_place_ids,
-                eligible_names=eligible_names,
-                required_place_type=required_place_type,
-            )
-            safe_log(
-                "Daily map AI: selected "
-                f"{generated['place']} with profile {generated['learning_profile_hash']} "
-                f"and {generated['critic_mode']} criticism on generation round "
-                f"{generation_round}/{generation_rounds}."
-            )
-            return dict(generated["publish_result"])
-        except Exception as error:
-            conn.rollback()
-            generation_failures.append(f"generation round {generation_round}: {error}")
-            safe_log(
-                f"Daily map AI generation failed for {normalized_date} on round "
-                f"{generation_round}/{generation_rounds}: {error}"
-            )
-            excluded_discovery_names.update(eligible_names or set())
-            if generation_round < generation_rounds:
-                safe_log(
-                    f"Daily map AI: rejecting that candidate batch and discovering fresh "
-                    f"places for {normalized_date}."
-                )
-
-    failure_count = len(generation_failures)
-    final_failure = generation_failures[-1] if generation_failures else "unknown failure"
-    reason = (
-        f"AI map generation exhausted {failure_count} failed round(s); "
-        f"last failure: {final_failure}"
-    )
-    return publish_reviewed_daily_map_fallback(
-        conn,
-        puzzle_date=normalized_date,
-        required_place_type=required_place_type,
-        ai_failure_reason=reason,
-    )
-
-
-def ensure_daily_map_game_dates(target_dates: list[str]) -> list[dict[str, Any]]:
-    global DAILY_MAP_AUTOMATIC_RETRY_AT
-    results: list[dict[str, Any]] = []
-    seen_dates: set[str] = set()
-    with DAILY_MAP_GAME_OPERATION_LOCK:
-        if DAILY_MAP_AUTOMATIC_ENABLED and DAILY_MAP_AI_GENERATION_ENABLED:
-            try:
-                maintenance = automatic_map_pool.maintain_until_stocked(
-                    Path(DB_PATH),
-                    Path(DB_PATH).parent / "qa" / "automatic-map",
-                )
-                retry_at_value = str(maintenance.get("retry_at") or "").strip()
-                DAILY_MAP_AUTOMATIC_RETRY_AT = (
-                    datetime.fromisoformat(retry_at_value.replace("Z", "+00:00"))
-                    if retry_at_value
-                    else None
-                )
-                safe_log(f"Automatic map maintenance: {maintenance['status']}; ready={maintenance.get('ready', 0)}")
-            except Exception as error:
-                DAILY_MAP_AUTOMATIC_RETRY_AT = None
-                safe_log(f"Automatic map maintenance deferred: {type(error).__name__}")
-        with closing(connect_db()) as conn:
-            with conn:
-                for puzzle_date in target_dates:
-                    normalized_date = daily_map_game.valid_game_date(puzzle_date)
-                    if normalized_date in seen_dates:
-                        continue
-                    seen_dates.add(normalized_date)
-                    status = daily_map_game.puzzle_status(conn, normalized_date)
-                    if status["status"] == "published":
-                        results.append(status)
-                        continue
-                    result = generate_daily_map_game_for_date(
-                        conn,
-                        puzzle_date=normalized_date,
-                    )
-                    results.append(result)
-                    if result.get("status") != "published":
-                        break
-    return results
-
-
-def ensure_active_daily_map_games(now: datetime | None = None) -> list[dict[str, Any]]:
-    tz = server_timezone()
-    local_now = now.astimezone(tz) if now is not None else datetime.now(tz)
-    featured: list[str] = []
-    cursor = local_now.date()
-    while len(featured) < DAILY_MAP_PREPARE_DAYS_AHEAD:
-        if cursor.weekday() in {2, 5}:
-            featured.append(cursor.isoformat())
-        cursor += timedelta(days=1)
-    return ensure_daily_map_game_dates(featured)
-
-
-def daily_map_game_retry_interval_sec(results: list[dict[str, Any]]) -> int:
-    if any(
-        daily_quiz.is_transient_provider_failure(str(result.get("failureReason") or ""))
-        for result in results
-    ):
-        return DAILY_MAP_GAME_TRANSIENT_RETRY_INTERVAL_SEC
-    return DAILY_MAP_GAME_RETRY_INTERVAL_SEC
-
-
-def daily_map_game_scheduler_loop() -> None:
-    safe_log("Daily map game scheduler started")
-    while True:
-        results: list[dict[str, Any]] = []
-        retry_required = False
-        try:
-            results = ensure_active_daily_map_games()
-            retry_required = any(result.get("status") != "published" for result in results)
-        except Exception as error:
-            safe_log(f"Daily map game scheduler generation failed: {error}")
-            results = [{"failureReason": str(error)}]
-            retry_required = True
-
-        next_run = next_daily_map_game_run()
-        now = datetime.now(next_run.tzinfo)
-        if retry_required:
-            retry_at = now + timedelta(seconds=daily_map_game_retry_interval_sec(results))
-            wake_at = retry_at if retry_at < next_run else next_run
-        else:
-            wake_at = next_run
-        if DAILY_MAP_AUTOMATIC_ENABLED and DAILY_MAP_AI_GENERATION_ENABLED:
-            maintenance_wake = now + timedelta(minutes=15)
-            if DAILY_MAP_AUTOMATIC_RETRY_AT is not None:
-                maintenance_wake = DAILY_MAP_AUTOMATIC_RETRY_AT
-                if maintenance_wake.tzinfo is None:
-                    maintenance_wake = maintenance_wake.replace(tzinfo=timezone.utc)
-                maintenance_wake = maintenance_wake.astimezone(now.tzinfo)
-                if maintenance_wake <= now:
-                    maintenance_wake = now + timedelta(minutes=15)
-            wake_at = min(wake_at, maintenance_wake)
-        delay = max(1.0, (wake_at - now).total_seconds())
-        safe_log(f"Daily map game scheduler sleeping until {wake_at.isoformat()}")
-        time.sleep(delay)
-
-
-def start_daily_map_game_scheduler() -> None:
-    if not DAILY_MAP_GAME_SCHEDULER_ENABLED:
-        safe_log("Daily map game scheduler disabled")
-        return
-    thread = threading.Thread(target=daily_map_game_scheduler_loop, daemon=True)
-    thread.start()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def current_index_asset(suffix: str) -> Path | None:
     assets_dir = DIST_DIR / "assets"
     if suffix not in {".css", ".js"} or not assets_dir.exists():
@@ -4719,7 +3995,7 @@ class FultonsHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header(
             "Content-Security-Policy",
             "; ".join(
@@ -4731,7 +4007,7 @@ class FultonsHandler(SimpleHTTPRequestHandler):
                     "form-action 'self'",
                     "script-src 'self'",
                     "style-src 'self' 'unsafe-inline'",
-                    "img-src 'self' data: blob: https://server.arcgisonline.com https://*.basemaps.cartocdn.com",
+                    "img-src 'self' data: blob:",
                     "connect-src 'self'",
                     "font-src 'self' data:",
                     "media-src 'self' blob:",
@@ -5008,58 +4284,6 @@ class FultonsHandler(SimpleHTTPRequestHandler):
             self.send_json(status, result)
             return
 
-        if path == "/internal/generate-daily-map-game" and method == "POST":
-            configured_token = DAILY_QUIZ_CONFIG.internal_token
-            submitted_token = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-            if not configured_token:
-                self.send_error_json(
-                    HTTPStatus.SERVICE_UNAVAILABLE,
-                    "Internal generation token is not configured.",
-                )
-                return
-            if not hmac.compare_digest(submitted_token, configured_token):
-                self.send_error_json(HTTPStatus.UNAUTHORIZED, "Invalid internal token.")
-                return
-            payload = self.read_json()
-            force_value = payload.get("force", False)
-            if type(force_value) is not bool:
-                self.send_error_json(
-                    HTTPStatus.BAD_REQUEST,
-                    "force must be a JSON boolean.",
-                )
-                return
-            puzzle_date = str(payload.get("date") or today_game_date())
-            with DAILY_MAP_GAME_OPERATION_LOCK:
-                with connect_db() as conn:
-                    result = generate_daily_map_game_for_date(
-                        conn,
-                        puzzle_date=puzzle_date,
-                        force=force_value,
-                        preferred_place_id=(
-                            int(payload["placeId"])
-                            if payload.get("placeId") is not None
-                            else None
-                        ),
-                    )
-                    record_audit_event(
-                        conn,
-                        "map.generate.internal",
-                        client_ip=self.client_ip(),
-                        details={
-                            "date": puzzle_date,
-                            "force": force_value,
-                            "preferredPlaceId": payload.get("placeId"),
-                            "status": str(result.get("status") or "unknown")[:64],
-                        },
-                    )
-            status = (
-                HTTPStatus.OK
-                if result.get("status") == "published"
-                else HTTPStatus.SERVICE_UNAVAILABLE
-            )
-            self.send_json(status, result)
-            return
-
         if path == "/internal/ops-summary" and method == "GET":
             configured_token = DAILY_QUIZ_CONFIG.internal_token
             submitted_token = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
@@ -5073,228 +4297,6 @@ class FultonsHandler(SimpleHTTPRequestHandler):
                 self.send_error_json(HTTPStatus.UNAUTHORIZED, "Invalid internal token.")
                 return
             self.send_json(HTTPStatus.OK, internal_ops_summary_payload())
-            return
-
-        if path in {"/internal/map-place-review-feedback", "/api/map-place-review-feedback"} and method == "POST":
-            review_actor_user_id: int | None = None
-            review_source = "internal"
-            if path.startswith("/internal/"):
-                configured_token = DAILY_QUIZ_CONFIG.internal_token
-                submitted_token = (
-                    self.headers.get("Authorization", "")
-                    .removeprefix("Bearer ")
-                    .strip()
-                )
-                if not configured_token:
-                    self.send_error_json(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "Internal generation token is not configured.",
-                    )
-                    return
-                if not hmac.compare_digest(submitted_token, configured_token):
-                    self.send_error_json(HTTPStatus.UNAUTHORIZED, "Invalid internal token.")
-                    return
-            else:
-                with connect_db() as auth_conn:
-                    token = get_cookie_value(self.headers, SESSION_COOKIE)
-                    review_user = current_user(auth_conn, token)
-                if review_user is None:
-                    self.send_error_json(HTTPStatus.UNAUTHORIZED, "Login required.")
-                    return
-                if review_user["role"] != "admin":
-                    self.send_error_json(HTTPStatus.FORBIDDEN, "Admin access required.")
-                    return
-                review_actor_user_id = int(review_user["id"])
-                review_source = "admin"
-            payload = self.read_json()
-            rows = payload.get("rows")
-            if not isinstance(rows, list):
-                self.send_error_json(HTTPStatus.BAD_REQUEST, "rows must be a list.")
-                return
-            clean_rows: list[dict[str, Any]] = []
-            for row in rows[:500]:
-                if not isinstance(row, dict):
-                    continue
-                clue_uses: list[dict[str, Any]] = []
-                if isinstance(row.get("clue_uses"), list):
-                    for clue in row.get("clue_uses", [])[:4]:
-                        if not isinstance(clue, dict):
-                            continue
-                        clue_uses.append(
-                            {
-                                "level": str(clue.get("level") or "").strip(),
-                                "maxPoints": clue.get("maxPoints"),
-                                "role": str(clue.get("role") or "").strip(),
-                                "fact": str(clue.get("fact") or "").strip(),
-                                "usedAs": str(clue.get("usedAs") or "").strip(),
-                                "yourScore": clue.get("yourScore"),
-                            }
-                        )
-                clues = row.get("clues") if isinstance(row.get("clues"), dict) else {}
-                clue_scores_source = row.get("clue_scores") if isinstance(row.get("clue_scores"), dict) else {}
-                clue_reviews_source = (
-                    row.get("clue_reviews")
-                    if isinstance(row.get("clue_reviews"), dict)
-                    else {}
-                )
-                clue_reviews: dict[str, dict[str, str]] = {}
-                for level in ("hard", "medium", "easy"):
-                    source = (
-                        clue_reviews_source.get(level)
-                        if isinstance(clue_reviews_source.get(level), dict)
-                        else {}
-                    )
-                    verdict = str(
-                        source.get("pass_fail") or source.get("passFail") or ""
-                    ).strip().casefold()
-                    if verdict not in {"pass", "fail"}:
-                        verdict = ""
-                    clue_reviews[level] = {
-                        "level": level,
-                        "clue": str(source.get("clue") or clues.get(level) or "").strip(),
-                        "pass_fail": verdict,
-                        "reason": str(source.get("reason") or "").strip(),
-                    }
-                overall_review_source = (
-                    row.get("overall_review")
-                    if isinstance(row.get("overall_review"), dict)
-                    else {}
-                )
-                overall_verdict = str(
-                    overall_review_source.get("pass_fail")
-                    or overall_review_source.get("passFail")
-                    or ""
-                ).strip().casefold()
-                if overall_verdict not in {"pass", "fail"}:
-                    overall_verdict = ""
-                hard_review_source = row.get("hard_review") if isinstance(row.get("hard_review"), dict) else {}
-                hard_pass_fail = str(
-                    hard_review_source.get("pass_fail")
-                    or hard_review_source.get("passFail")
-                    or clue_reviews["hard"]["pass_fail"]
-                    or ""
-                ).strip().casefold()
-                if hard_pass_fail not in {"pass", "fail"}:
-                    hard_pass_fail = ""
-                clean_rows.append(
-                    {
-                        "rank": row.get("rank"),
-                        "review_phase": str(row.get("review_phase") or "").strip(),
-                        "place": str(row.get("place") or "").strip(),
-                        "machine_score": row.get("machine_score"),
-                        "ml_score": row.get("ml_score"),
-                        "ml_confidence": row.get("ml_confidence"),
-                        "ml_rank_score": row.get("ml_rank_score"),
-                        "your_score": row.get("your_score"),
-                        "notes": str(row.get("notes") or "").strip(),
-                        "type": str(row.get("type") or "").strip(),
-                        "difficulty": str(row.get("difficulty") or "").strip(),
-                        "categories": str(row.get("categories") or "").strip(),
-                        "source": str(row.get("source") or "").strip(),
-                        "candidate_id": str(row.get("candidate_id") or "").strip(),
-                        "facts": [
-                            str(fact).strip()
-                            for fact in row.get("facts", [])
-                            if str(fact).strip()
-                        ]
-                        if isinstance(row.get("facts"), list)
-                        else [],
-                        "clue_uses": clue_uses,
-                        "clue_scores": {
-                            str(level).strip(): score
-                            for level, score in clue_scores_source.items()
-                            if str(level).strip()
-                        },
-                        "clue_reviews": clue_reviews,
-                        "overall_review": {
-                            "pass_fail": overall_verdict,
-                            "reason": str(overall_review_source.get("reason") or "").strip(),
-                        },
-                        "clues": {
-                            "hard": str(clues.get("hard") or "").strip(),
-                            "medium": str(clues.get("medium") or "").strip(),
-                            "easy": str(clues.get("easy") or "").strip(),
-                            "reveal": str(clues.get("reveal") or "").strip(),
-                        },
-                        "hard_review": {
-                            "level": "Hard",
-                            "clue": str(
-                                hard_review_source.get("clue")
-                                or clue_reviews["hard"]["clue"]
-                                or ""
-                            ).strip(),
-                            "fact": str(hard_review_source.get("fact") or "").strip(),
-                            "pass_fail": hard_pass_fail,
-                            "reason": str(
-                                hard_review_source.get("reason")
-                                or clue_reviews["hard"]["reason"]
-                                or ""
-                            ).strip(),
-                            "better_direction": str(
-                                hard_review_source.get("better_direction")
-                                or hard_review_source.get("betterDirection")
-                                or ""
-                            ).strip(),
-                        },
-                        "why_fun": str(row.get("why_fun") or "").strip(),
-                        "map_guessability": str(row.get("map_guessability") or "").strip(),
-                    }
-                )
-            output_dir = DATA_DIR / "training"
-            output_dir.mkdir(parents=True, exist_ok=True)
-            output_path = output_dir / f"map_place_review_feedback_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
-            output_path.write_text(
-                json.dumps(
-                    {
-                        "created_at": utc_now(),
-                        "row_count": len(clean_rows),
-                        "rows": clean_rows,
-                    },
-                    indent=2,
-                    ensure_ascii=True,
-                ),
-                encoding="utf-8",
-            )
-            consolidated_path = training_data_store.consolidated_map_place_review_feedback_file(output_dir)
-            try:
-                with MAP_LEARNING_REFRESH_LOCK:
-                    consolidated_path = training_data_store.write_consolidated_map_place_review_feedback(
-                        output_dir
-                    )
-                    training_summary = refresh_map_learning_after_review(output_dir)
-            except Exception as error:
-                safe_log(f"Map review was saved but model refresh failed: {error}")
-                training_summary = {
-                    "ok": False,
-                    "error": str(error),
-                }
-            else:
-                training_summary["ok"] = True
-            try:
-                with connect_db() as audit_conn:
-                    record_audit_event(
-                        audit_conn,
-                        "map.review_feedback.save",
-                        actor_user_id=review_actor_user_id,
-                        client_ip=self.client_ip(),
-                        details={
-                            "source": review_source,
-                            "rowCount": len(clean_rows),
-                            "trainingRefreshOk": bool(training_summary.get("ok")),
-                        },
-                    )
-            except Exception as error:
-                safe_log(f"Map review audit record failed: {error}")
-            self.send_json(
-                HTTPStatus.CREATED,
-                {
-                    "ok": True,
-                    "rowCount": len(clean_rows),
-                    "path": str(output_path),
-                    "consolidatedPath": str(consolidated_path),
-                    "training": training_summary,
-                },
-            )
             return
 
         if path == "/internal/regenerate-daily-quiz-question" and method == "POST":
@@ -5397,42 +4399,6 @@ class FultonsHandler(SimpleHTTPRequestHandler):
 
             if user is None:
                 self.send_error_json(HTTPStatus.UNAUTHORIZED, "Login required.")
-                return
-
-            announcement_match = re.fullmatch(
-                r"/api/announcements/([^/]+)/acknowledge",
-                path,
-            )
-            if announcement_match and method == "POST":
-                campaign_id = announcement_match.group(1)
-                if (
-                    campaign_id != MAP_PROMO_CAMPAIGN_ID
-                    or not campaign_id
-                    or not map_promo_is_available()
-                ):
-                    self.send_error_json(HTTPStatus.NOT_FOUND, "Announcement not found.")
-                    return
-                payload = self.read_json()
-                action = str(payload.get("action") or "").strip().lower()
-                if action not in {"played", "dismissed"}:
-                    self.send_error_json(
-                        HTTPStatus.BAD_REQUEST,
-                        "Announcement action must be played or dismissed.",
-                    )
-                    return
-                conn.execute(
-                    """
-                    INSERT INTO user_announcement_acknowledgements (
-                        user_id, campaign_id, action, acknowledged_at
-                    )
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(user_id, campaign_id) DO UPDATE SET
-                        action = excluded.action,
-                        acknowledged_at = excluded.acknowledged_at
-                    """,
-                    (user["id"], campaign_id, action, utc_now()),
-                )
-                self.send_json(HTTPStatus.OK, {"ok": True})
                 return
 
             if path == "/api/me" and method == "PATCH":
@@ -5668,35 +4634,6 @@ class FultonsHandler(SimpleHTTPRequestHandler):
                 self.send_json(status, result_payload)
                 return
 
-            if path == "/api/daily-map-game" and method == "GET":
-                requested_date = str(params.get("date", [""])[0]).strip()
-                try:
-                    normalized_date = (
-                        daily_map_game.valid_game_date(requested_date)
-                        if DAILY_MAP_FUTURE_REVIEW_ENABLED and requested_date
-                        else daily_map_game.playable_map_round_date(conn, today_game_date())
-                    )
-                    if not daily_map_date_is_requestable(normalized_date):
-                        self.send_error_json(
-                            HTTPStatus.NOT_FOUND,
-                            "No published map game exists for that date.",
-                        )
-                        return
-                    self.send_json(
-                        HTTPStatus.OK,
-                        daily_map_game.daily_bundle_payload(
-                            conn,
-                            puzzle_date=normalized_date,
-                            user_id=user["id"],
-                        ),
-                    )
-                except LookupError:
-                    self.send_error_json(
-                        HTTPStatus.NOT_FOUND,
-                        "No published map game exists for that date.",
-                    )
-                return
-
             if path == "/api/leaderboard" and method == "GET":
                 self.send_json(HTTPStatus.OK, leaderboard_payload(conn))
                 return
@@ -5709,74 +4646,6 @@ class FultonsHandler(SimpleHTTPRequestHandler):
 
             if path == "/api/wordle/guess" and method == "POST":
                 self.handle_wordle_guess(conn, user)
-                return
-
-            map_snap_match = re.fullmatch(r"/api/daily-map-game/(\d+)/snap", path)
-            if map_snap_match is not None and method == "POST":
-                payload = self.read_json()
-                level_id = int(map_snap_match.group(1))
-                if not daily_map_level_is_requestable(conn, level_id):
-                    self.send_error_json(HTTPStatus.NOT_FOUND, "This map round is not available.")
-                    return
-                selection_payload, status = daily_map_game.snap_guess(
-                    conn,
-                    user_id=user["id"],
-                    level_id=level_id,
-                    lat=payload.get("lat"),
-                    lng=payload.get("lng"),
-                    zoom=payload.get("zoom"),
-                    today=daily_map_submission_date(conn, level_id),
-                )
-                if status == HTTPStatus.OK:
-                    conn.commit()
-                self.send_json(status, selection_payload)
-                return
-
-            map_reveal_match = re.fullmatch(r"/api/daily-map-game/(\d+)/reveal", path)
-            if map_reveal_match is not None and method == "POST":
-                payload = self.read_json()
-                level_id = int(map_reveal_match.group(1))
-                if not daily_map_level_is_requestable(conn, level_id):
-                    self.send_error_json(HTTPStatus.NOT_FOUND, "This map round is not available.")
-                    return
-                reveal_payload, status = daily_map_game.reveal_next_clue(
-                    conn,
-                    user_id=user["id"],
-                    level_id=level_id,
-                    expected_revealed_hint_count=payload.get(
-                        "expectedRevealedHintCount"
-                    ),
-                    today=daily_map_submission_date(conn, level_id),
-                )
-                if status == HTTPStatus.OK:
-                    conn.commit()
-                self.send_json(status, reveal_payload)
-                return
-
-            map_guess_match = re.fullmatch(r"/api/daily-map-game/(\d+)/guess", path)
-            if map_guess_match is not None and method == "POST":
-                payload = self.read_json()
-                level_id = int(map_guess_match.group(1))
-                if not daily_map_level_is_requestable(conn, level_id):
-                    self.send_error_json(HTTPStatus.NOT_FOUND, "This map round is not available.")
-                    return
-                result_payload, status = daily_map_game.submit_guess(
-                    conn,
-                    user_id=user["id"],
-                    level_id=level_id,
-                    selection_id=payload.get("selectionId"),
-                    today=daily_map_submission_date(conn, level_id),
-                )
-                if status in {HTTPStatus.OK, HTTPStatus.CREATED}:
-                    conn.commit()
-                    result = result_payload.get("result")
-                    if isinstance(result, dict):
-                        safe_log(
-                            "Daily map guess saved "
-                            f"user={user['id']} level={level_id} "
-                            f"score={result.get('score')} band={result.get('band')}"
-                        )
-                self.send_json(status, result_payload)
                 return
 
             if path == "/api/admin/daily-quiz-status" and method == "GET":
@@ -5800,65 +4669,6 @@ class FultonsHandler(SimpleHTTPRequestHandler):
                     self.send_error_json(HTTPStatus.BAD_REQUEST, "Report dates must use YYYY-MM-DD.")
                     return
                 self.send_json(HTTPStatus.OK, quiz_board.admin_report(conn, start, end))
-                return
-
-            if path == "/api/admin/daily-map-game-status" and method == "GET":
-                if user["role"] != "admin":
-                    self.send_error_json(HTTPStatus.FORBIDDEN, "Admin access required.")
-                    return
-                puzzle_date = str(params.get("date", [today_game_date()])[0]).strip()
-                self.send_json(HTTPStatus.OK, daily_map_game.puzzle_status(conn, puzzle_date))
-                return
-
-            if path == "/api/admin/daily-map-clues" and method in {"GET", "POST"}:
-                if user["role"] != "admin":
-                    self.send_error_json(HTTPStatus.FORBIDDEN, "Admin access required.")
-                    return
-                if method == "GET":
-                    puzzle_date = str(params.get("date", [today_game_date()])[0]).strip()
-                    try:
-                        result = map_clue_editor.admin_puzzle_clues(conn, puzzle_date)
-                    except ValueError as error:
-                        self.send_error_json(HTTPStatus.BAD_REQUEST, str(error))
-                        return
-                    self.send_json(HTTPStatus.OK, result)
-                    return
-                payload = self.read_json()
-                puzzle_date = str(payload.get("date") or today_game_date()).strip()
-                try:
-                    with DAILY_MAP_GAME_OPERATION_LOCK:
-                        result = map_clue_editor.revise_published_clues(
-                            conn,
-                            puzzle_date=puzzle_date,
-                            level_slug=payload.get("level"),
-                            expected_place_id=payload.get("expectedPlaceId"),
-                            clues=payload.get("clues"),
-                            reason=payload.get("reason"),
-                        )
-                except ValueError as error:
-                    self.send_error_json(HTTPStatus.BAD_REQUEST, str(error))
-                    return
-                except LookupError as error:
-                    self.send_error_json(HTTPStatus.NOT_FOUND, str(error))
-                    return
-                except RuntimeError as error:
-                    conn.rollback()
-                    self.send_error_json(HTTPStatus.CONFLICT, str(error))
-                    return
-                record_audit_event(
-                    conn,
-                    "map.clues_revised.admin",
-                    actor_user_id=int(user["id"]),
-                    client_ip=self.client_ip(),
-                    details={"date": puzzle_date, "level": str(payload.get("level"))[:16]},
-                )
-                conn.commit()
-                try:
-                    result["learning"] = refresh_map_learning_from_corrections()
-                except Exception as error:
-                    safe_log(f"Map clues saved but learning refresh failed: {error}")
-                    result["learning"] = {"ok": False, "message": "Learning refresh is pending."}
-                self.send_json(HTTPStatus.OK, result)
                 return
 
             if path == "/api/admin/question-attempts" and method == "GET":
@@ -6420,104 +5230,11 @@ class FultonsHandler(SimpleHTTPRequestHandler):
         safe_log(f"{self.address_string()} - {format % args}")
 
 
-def ops_map_readiness_test(test_id: str, game_date: str, label: str, map_status: dict[str, Any]) -> dict[str, str]:
-    status = str(map_status.get("status") or "missing")
-    return {
-        "id": test_id,
-        "label": label,
-        "status": "pass" if status == "published" else "fail",
-        "detail": f"{game_date}: {status} / accepted {map_status.get('acceptedLevels', 0)}",
-    }
-
-
-def ops_map_published_clue_quality_test(conn: sqlite3.Connection, puzzle_date: str) -> dict[str, str]:
-    """Flag published rounds that predate the current deterministic Map gates."""
-    rows = conn.execute(
-        """
-        SELECT m.canonical_name, m.place_type, m.clue_text
-        FROM daily_map_puzzles AS p
-        JOIN daily_map_levels AS l ON l.puzzle_id = p.id
-        JOIN map_place_pool AS m ON m.id = l.place_id
-        WHERE p.puzzle_date = ? AND p.status = 'published'
-        """,
-        (puzzle_date,),
-    ).fetchall()
-    issues = []
-    for row in rows:
-        candidate = {"place_type": row["place_type"]}
-        result = {"clue_ladder": {"hard": row["clue_text"]}}
-        hook_issue = automatic_map_pool.unsuitable_game_hook(result)
-        if hook_issue:
-            issues.append(f"{row['canonical_name']}: {hook_issue}")
-        if automatic_map_pool.missing_destination_link(candidate, result):
-            issues.append(f"{row['canonical_name']}: clue misses the museum destination")
-    return {
-        "id": f"map_clue_quality_{puzzle_date}",
-        "label": f"Map clue quality ({puzzle_date})",
-        "status": "fail" if issues else "pass" if rows else "warn",
-        "detail": "; ".join(issues) if issues else f"{len(rows)} published level(s) checked",
-    }
-
-
-def ops_map_reserve_test(conn: sqlite3.Connection) -> dict[str, str]:
-    target_date = automatic_map_pool.next_date(conn)
-    publishable = len(automatic_map_pool.eligible(conn, target_date))
-    stored = conn.execute(
-        "SELECT COUNT(*) FROM automatic_map_entries WHERE state='ready' AND expires_at>?",
-        (utc_now(),),
-    ).fetchone()[0]
-    return {
-        "id": "map_reserve",
-        "label": "Map reserve queue",
-        "status": "pass" if publishable >= automatic_map_pool.TARGET_READY else "warn",
-        "detail": (
-            f"{publishable}/{automatic_map_pool.TARGET_READY} publishable for {target_date}; "
-            f"{stored} unexpired rounds stored"
-        ),
-    }
-
-
 def run() -> None:
     assert_runtime_storage_ready("before database initialization")
-    training_seed = install_map_training_seed.install_seed(
-        Path(os.environ.get("FULTONS_MAP_TRAINING_SEED_DIR", APP_DIR / "map-training-seed")),
-        DATA_DIR / "training",
-    )
-    safe_log(
-        "Map training seed: "
-        f"copied={len(training_seed['copied'])}, "
-        f"feedback_rows_added={training_seed['feedback_rows_added']}"
-    )
     initialize_database()
-    with closing(connect_db()) as conn:
-        with conn:
-            fallback_seed = install_map_reviewed_fallbacks.install_seed(
-                conn,
-                Path(
-                    os.environ.get(
-                        "FULTONS_MAP_REVIEWED_FALLBACKS_PATH",
-                        APP_DIR / "map-reviewed-fallbacks.json",
-                    )
-                ),
-            )
-    safe_log(
-        "Map reviewed fallbacks: "
-        f"added={len(fallback_seed['added'])}, "
-        f"updated={len(fallback_seed['updated'])}, "
-        f"existing={len(fallback_seed['existing'])}"
-    )
-    try:
-        correction_learning = refresh_map_learning_from_corrections()
-        if correction_learning["feedbackRows"]:
-            safe_log(
-                "Map admin correction learning refreshed: "
-                f"{correction_learning['feedbackRows']} feedback row(s)."
-            )
-    except Exception as error:
-        safe_log(f"Map admin correction learning refresh pending: {error}")
     assert_runtime_storage_ready("after database initialization")
     start_daily_quiz_scheduler()
-    start_daily_map_game_scheduler()
     start_weekly_product_summary_scheduler()
     if (os.environ.get("CHALLENGE_FOOTBALL_BANK") == "1"
             and os.environ.get("CHALLENGE_BANK_MAINTENANCE", "").strip() == "1"):

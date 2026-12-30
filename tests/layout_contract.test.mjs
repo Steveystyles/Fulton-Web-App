@@ -18,7 +18,6 @@ let QuizAnswerNotice;
 let shouldRefreshQuizBoard;
 let Card;
 let HelpButton;
-let MapClueEditor;
 let canApplyUpdateWithoutInterrupting;
 let shouldReloadForPendingUpdate;
 let AppRecoveryBoundary;
@@ -37,7 +36,6 @@ before(async () => {
   ({ QuizBoardGrid, QuizAnswerNotice, shouldRefreshQuizBoard } = await vite.ssrLoadModule("/src/pages/Quiz.tsx"));
   ({ Card } = await vite.ssrLoadModule("/src/components/Card.tsx"));
   ({ HelpButton } = await vite.ssrLoadModule("/src/components/HelpButton.tsx"));
-  ({ MapClueEditor } = await vite.ssrLoadModule("/src/components/MapClueEditor.tsx"));
   ({ canApplyUpdateWithoutInterrupting, shouldReloadForPendingUpdate } = await vite.ssrLoadModule("/src/components/AppUpdateReloader.tsx"));
   ({ AppRecoveryBoundary, canRecoverStaleRoute } = await vite.ssrLoadModule("/src/components/AppRecoveryBoundary.tsx"));
 });
@@ -59,7 +57,7 @@ test("new releases apply on idle screens without discarding games or form entrie
   };
   assert.equal(canApplyUpdateWithoutInterrupting("/", emptyPage), true);
   assert.equal(canApplyUpdateWithoutInterrupting("/scores", emptyPage), true);
-  for (const path of ["/wordle", "/quiz", "/map", "/account", "/admin", "/ops"]) {
+  for (const path of ["/wordle", "/quiz", "/challenge", "/account", "/admin", "/ops"]) {
     assert.equal(canApplyUpdateWithoutInterrupting(path, emptyPage), false, path);
   }
   const signInPage = {
@@ -124,26 +122,11 @@ test("help starts as a compact button with no instructions in the game layout", 
   assert.doesNotMatch(html, /Hidden instructions|<details|role="dialog"/);
 });
 
-test("Map clue corrections live in the admin screen and begin with a date picker", async () => {
-  const html = renderToStaticMarkup(createElement(MapClueEditor));
-  assert.match(html, /Map clue editor/);
-  assert.match(html, /type="date"/);
-  assert.doesNotMatch(html, /Answer:/, "unloaded clues are not displayed by default");
-  const adminSource = (await readFile(new URL("../src/pages/Admin.tsx", import.meta.url), "utf8"));
-  assert.match(adminSource, /\{isAdmin \? <MapClueEditor \/> : null\}/);
-});
-
-test("Wordle Enter uses an accessible icon and map crosshair uses centred geometry", async () => {
+test("Wordle Enter uses an accessible icon", async () => {
   const wordle = await sourceTree("src/pages/Wordle.tsx");
   const enter = elements(wordle).find(node => attribute(node, "aria-label") === "Enter guess");
   assert.ok(enter);
   assert.match(enter.getText(wordle), /<CornerDownLeft/);
-  const map = await sourceTree("src/pages/MapGame.tsx");
-  const crosshair = elements(map).find(node => attribute(node, "className")?.split(/\s+/).includes("map-crosshair"));
-  assert.ok(crosshair);
-  const classes = attribute(crosshair, "className").split(/\s+/);
-  for (const expected of ["h-7", "w-7", "flex", "items-center", "justify-center", "left-1/2", "top-1/2"]) assert.ok(classes.includes(expected));
-  assert.match(crosshair.getText(map), /M12 5v14M5 12h14/);
 });
 
 function escapeHtml(text) {
@@ -253,7 +236,7 @@ test("moderators can open player management without admin-only product data", as
 
 test("game screens have persistent previous and next game arrows", async () => {
   const router = await sourceText("src/routes/AppRouter.tsx");
-  assert.match(router, /!reviewMode\s*&&\s*gameRoute\s*\?\s*<GameNavigation\s+navRef=\{navRef\}\s*\/>/);
+  assert.match(router, /gameRoute\s*\?\s*<GameNavigation\s+navRef=\{navRef\}\s*\/>/);
   const navigation = await sourceText("src/components/GameNavigation.tsx");
   assert.match(navigation, /aria-label="Game navigation"/);
   assert.match(navigation, /aria-label=\{`Previous game:/);
@@ -261,14 +244,13 @@ test("game screens have persistent previous and next game arrows", async () => {
   assert.match(navigation, /<ArrowLeft/);
   assert.match(navigation, /<ArrowRight/);
   assert.match(navigation, /fixed inset-x-0 bottom-0/);
-  assert.match(navigation, /pathname === "\/map" \? "relative"/, "Map arrows sit after the controls instead of covering them");
-  assert.match(navigation, /sameDestination = previous\.id === next\.id/, "one shared destination label replaces duplicate game names");
+  assert.deepEqual([...navigation.matchAll(/href: "(\/[^"]+)"/g)].map(match => match[1]),
+    ["/wordle", "/quiz", "/challenge"]);
   const navCss = await sourceText("src/styles/index.css");
   assert.match(navCss, /\.game-navigation__link\s*\{[^}]*min-height: 2\.75rem/s, "arrow links retain a 44px touch target");
   assert.match(navCss, /\.game-navigation\s*\{[^}]*env\(safe-area-inset-bottom\)/s, "navigation still clears the iPhone home indicator");
-  assert.match(router, /pathname === "\/map" \? "0px" : `\$\{navRef\.current\?\.getBoundingClientRect\(\)\.height/, "fixed bars reserve their measured height");
+  assert.match(router, /`\$\{navRef\.current\?\.getBoundingClientRect\(\)\.height/, "fixed bars reserve their measured height");
   assert.match(router, /observer\.observe\(navRef\.current\)/, "safe-area and size changes update the reserved space");
-  assert.match(navigation, /item\.status !== "unavailable"/, "unavailable Map days do not lead to a dead game");
 });
 
 test("header Scores button opens a current-game dialog rather than navigating away", async () => {
@@ -381,30 +363,6 @@ test("Quiz refreshes a previous daily board on a new UK game date without interr
   assert.equal(shouldRefreshQuizBoard("daily", "2026-10-18", "2026-10-19", false, "2026-10-19"), false);
 });
 
-test("Map opens on the game without a header strip or help row above the clue", async () => {
-  const mapSource = await sourceText("src/pages/MapGame.tsx");
-  const routes = await sourceText("src/routes/AppRouter.tsx");
-  assert.match(mapSource, /<h1 className="sr-only">Map<\/h1>/);
-  assert.doesNotMatch(mapSource, /<h1 className="text-xl[^>]*>Map<\/h1>/);
-  assert.match(mapSource, /helpControl=\{<HelpButton title="How to play & map options" compact>/);
-  assert.match(mapSource, /\{helpControl\}\s*<\/div>/, "help is in the map tool row, not above the clue");
-  assert.match(routes, /path="\/map"[\s\S]*?<AppFrame compact>/, "Map uses the compact app frame");
-  assert.doesNotMatch(mapSource, /MapGamePromo|Replay map introduction|<h1[^>]*>Pin the place/);
-  assert.doesNotMatch(routes, /MapGamePromo|promoReviewMode/);
-});
-
-test("Map keeps clue history and the next reveal on one compact row", async () => {
-  const mapSource = await sourceText("src/pages/MapGame.tsx");
-  const css = await stylesheet();
-  assert.match(mapSource, /className="map-clue-actions" data-split=\{visibleClues\.length > 1 && Boolean\(nextClue\)\}/);
-  assert.match(mapSource, /Previous clues \(\{visibleClues\.length - 1\}\)<\/button>/);
-  assert.match(mapSource, /Reveal \$\{nextClue\.title\.toLowerCase\(\)\} · \$\{nextClue\.maxPoints\} pts max/);
-  assert.ok(values(rulesFor(css, '.map-clue-actions[data-split="true"]'), "grid-template-columns")
-    .some(value => value.includes("repeat(2")));
-  assert.match(mapSource, /showPreviousClues && visibleClues\.length > 1 \? <DialogPortal/);
-  assert.match(mapSource, /role="dialog" aria-modal="true" aria-labelledby=\{previousCluesTitleId\}/);
-});
-
 test("Practice quiz has no redundant Back to Daily button", async () => {
   const quizSource = await sourceText("src/pages/Quiz.tsx");
   assert.doesNotMatch(quizSource, /Back to Daily/);
@@ -491,85 +449,6 @@ test("Card markup and CSS structure: default padding allows explicit p-0 overrid
   assert.ok(rules.some(rule => values([rule], "padding").includes("1rem") || rule.nodes.some(node => node.type === "atrule" && node.name === "apply" && node.params.split(/\s+/).includes("p-4"))));
 });
 
-test("Map structure: tools and pin review sit outside the map viewport and use normal flow", async () => {
-  const tree = await sourceTree("src/pages/MapGame.tsx");
-  const all = elements(tree);
-  const withClass = name => all.find(node => attribute(node, "className")?.split(/\s+/).includes(name));
-  const viewport = withClass("map-viewport");
-  assert.ok(viewport);
-  for (const name of ["map-tools", "map-pin-review"]) {
-    const element = withClass(name);
-    assert.ok(element, `${name} is present`);
-    assert.ok(!elements(viewport).includes(element), `${name} is not an overlay inside the map viewport`);
-    assert.doesNotMatch(attribute(element, "className"), /\b(?:absolute|fixed)\b/);
-    assert.ok(values(rulesFor(await stylesheet(), `.${name}`), "position").every(value => !["absolute", "fixed"].includes(value)));
-  }
-});
-
-test("Map fit calculation stays anchored when selected-pin review scrolls into view", async () => {
-  const source = await readFile(new URL("../src/pages/MapGame.tsx", import.meta.url), "utf8");
-  assert.match(source, /const sectionTop = sectionRect\.top \+ window\.scrollY;/);
-  assert.match(source, /viewportHeight - sectionTop - navigationHeight - otherHeight/);
-  assert.match(source, /draftSelection === null \? <div className="map-tools"/);
-  assert.match(source, /aria-label="Change selected place"/);
-});
-
-test("Map tools keep readable labels on narrow phones", async () => {
-  const source = await readFile(new URL("../src/pages/MapGame.tsx", import.meta.url), "utf8");
-  const css = await readFile(new URL("../src/styles/index.css", import.meta.url), "utf8");
-  assert.match(source, /map-tool__short-label">Pick centre/);
-  assert.match(source, /map-tool__short-label">\{expanded \? "Shrink" : "Expand"\}/);
-  assert.match(css, /@media \(max-width: 359px\)\s*\{[\s\S]*?\.map-tool \{ flex-direction: column;/);
-  assert.match(css, /\.map-tool span \{ overflow-wrap: normal; white-space: nowrap; \}/);
-});
-
-test("tiny Map screens do not reserve hidden footer space", async () => {
-  const router = await readFile(new URL("../src/routes/AppRouter.tsx", import.meta.url), "utf8");
-  const css = await readFile(new URL("../src/styles/index.css", import.meta.url), "utf8");
-  assert.match(router, /data-game=\{pathname === "\/map" \? "map" : undefined\}/);
-  assert.match(css, /@media \(max-width: 359px\) and \(max-height: 650px\)\s*\{\s*\.app-main\[data-game="map"\]:not\(\[data-review="true"\]\) \{ padding-bottom: 0\.25rem; \}/);
-});
-
-function responsiveHeight(rule) {
-  const value = values([rule], "height").at(-1);
-  const match = value?.match(/(?:^|min\()clamp\(([\d.]+)px,\s*([\d.]+)[sd]?vh,\s*([\d.]+)px\)/);
-  return match ? { minimum: Number(match[1]), viewport: Number(match[2]), maximum: Number(match[3]) } : null;
-}
-
-function assertMeaningfulExpansion(normal, expanded, viewport) {
-  assert.ok(normal, `${viewport} default map height has bounded viewport-responsive sizing`);
-  assert.ok(expanded, `${viewport} expanded map height has bounded viewport-responsive sizing`);
-  assert.ok(expanded.minimum > normal.minimum, `${viewport} expansion increases the minimum height`);
-  assert.ok(expanded.viewport > normal.viewport, `${viewport} expansion uses more of the viewport`);
-  assert.ok(expanded.maximum > normal.maximum, `${viewport} expansion increases the maximum height`);
-}
-
-test("Map CSS structure: Larger map meaningfully expands mobile and desktop layouts", async () => {
-  const css = await stylesheet();
-  const normalRules = rulesFor(css, ".map-stage");
-  const expandedRules = [];
-  css.walkRules(rule => { if (/\[data-expanded\s*=\s*["']?true["']?\].*\.map-stage/.test(rule.selector)) expandedRules.push(rule); });
-  const atViewport = (rule, query) => query
-    ? rule.parent.type === "atrule" && rule.parent.params === query
-    : rule.parent.type === "root";
-
-  assertMeaningfulExpansion(
-    responsiveHeight(normalRules.find(rule => atViewport(rule))),
-    responsiveHeight(expandedRules.find(rule => atViewport(rule))),
-    "mobile",
-  );
-  assert.match(values([normalRules.find(rule => atViewport(rule))], "height").at(-1), /--map-fit-height/);
-  assertMeaningfulExpansion(
-    responsiveHeight(normalRules.find(rule => atViewport(rule, "(min-width: 760px)"))),
-    responsiveHeight(expandedRules.find(rule => atViewport(rule, "(min-width: 760px)"))),
-    "desktop",
-  );
-
-  assert.ok(normalRules.flatMap(rule => values([rule], "height")).every(value => value !== "620px"), "the default desktop map is not locked to 620px");
-  assert.match(values([normalRules.find(rule => atViewport(rule))], "max-height").at(-1), /100svh - var\(--app-header-height/, "mobile map height reserves room for clues and controls");
-  assert.ok(expandedRules.flatMap(rule => values([rule], "min-height")).every(value => value !== "620px"), "expanded mode does not retain the hard 620px minimum that made the toggle a no-op");
-});
-
 test("score guide connector arrows reserve at least their own width", async () => {
   const tree = await sourceTree("src/pages/Leaderboard.tsx");
   const quizConnectorArrow = elements(tree).find(node => elementTag(node, tree) === "ArrowRight"
@@ -585,20 +464,4 @@ test("score guide connector arrows reserve at least their own width", async () =
   assert.ok(guideGrid);
   const fixedRemTracks = [...attribute(guideGrid, "className").matchAll(/_([\d.]+)rem(?=_|\])/g)].map(match => Number(match[1]));
   assert.ok(fixedRemTracks.every(width => width >= 0.875), "connector tracks are not narrower than the arrow");
-});
-
-test("Map structure: locking and changing a pin waits for pending lookups and clue reveals", async () => {
-  const tree = await sourceTree("src/pages/MapGame.tsx");
-  const declarations = visit(tree, ts.isVariableDeclaration);
-  const busy = declarations.find(node => node.name.getText(tree) === "selectionBusy");
-  assert.equal(busy?.initializer?.getText(tree), "snapLoading || submitting || revealing");
-  const review = elements(tree).find(node => attribute(node, "className")?.split(/\s+/).includes("map-pin-review"));
-  assert.ok(review);
-  for (const button of elements(review).filter(node => ts.isJsxElement(node) && node.openingElement.tagName.getText(tree) === "button")) {
-    const disabled = button.openingElement.attributes.properties.find(item => ts.isJsxAttribute(item) && item.name.text === "disabled");
-    assert.equal(disabled?.initializer?.getText(tree), "{selectionBusy}");
-  }
-  const submit = declarations.find(node => node.name.getText(tree) === "submitSelectedGuess");
-  const guard = visit(submit, ts.isIfStatement)[0];
-  assert.ok(visit(guard.expression, ts.isIdentifier).some(node => node.text === "snapLoading"), "submission handler also rejects a pending replacement lookup");
 });

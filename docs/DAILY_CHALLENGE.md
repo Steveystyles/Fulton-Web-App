@@ -33,7 +33,7 @@ For a browser test, run `node tests/challenge_browser.cjs` with Playwright Core 
 
 ## Drafting additional questions
 
-The drafting tool reuses the Map's Gemini configuration when `MAP_AI_API_KEY` is present in its process environment. It uses `MAP_AI_MODEL` (default `gemini-3.5-flash-lite`) and `MAP_AI_CRITIC_MODEL` (defaulting to the generator model). Otherwise it uses the existing Quiz AI provider configuration. This choice only affects the challenge drafting tool. Python does not load `.env.local` automatically. The tool searches for evidence for each proposed answer and a critic checks the evidence and scope. Search results and model judgements can be wrong, so a person must review the draft before importing it. Generation makes external requests and uses the configured provider's quota or billing.
+The drafting tool reuses the challenge's dedicated Gemini configuration when `CHALLENGE_GEMINI_API_KEY` is present in its process environment. It uses `CHALLENGE_GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and `CHALLENGE_GEMINI_CRITIC_MODEL` (defaulting to the generator model). Otherwise it uses the existing Quiz AI provider configuration. This choice only affects the challenge drafting tool. Python does not load `.env.local` automatically. The tool searches for evidence for each proposed answer and a critic checks the evidence and scope. Search results and model judgements can be wrong, so a person must review the draft before importing it. Generation makes external requests and uses the configured provider's quota or billing.
 
 The football generator uses season records in `tools/football_results.py` and player achievements in `tools/football_achievements.py`. The latter checks the full set of names against the published record and includes the relevant match details for the critic. The AI writes the prompt. The program builds the answer list, aliases, evidence and counts directly from the records. A separate critic checks the prompt against the original scope. Review the wording and difficulty yourself before approving.
 
@@ -74,7 +74,7 @@ Repeat `--id` to approve multiple reviewed drafts. Failed or edited drafts canno
 
 The manual tools can preview candidate drafts and forecast their effect on the schedule. Use the review queue for human decisions on player lists, unique records and other research. The production worker uses the verified match archives described above.
 
-The CLI uses `MAP_AI_API_KEY` when available, then `GEMINI_API_KEY`, from the process or local `.env.local`; it does not change the file. It reuses the app's Gemini JSON-schema request path and defaults to `gemini-3.5-flash-lite`, or the configured Map model. `--model` and `--critic-model` can override these. OpenAI is available only with `--provider openai`. Each candidate uses up to three model calls. The default run attempts at most eight drafts. A provider error stops the run and records a short diagnostic in the queue.
+The CLI uses `CHALLENGE_GEMINI_API_KEY` when available, then `GEMINI_API_KEY`, from the process or local `.env.local`; it does not change the file. It reuses the app's Gemini JSON-schema request path and defaults to `gemini-3.5-flash-lite`, or the configured challenge model. `--model` and `--critic-model` can override these. OpenAI is available only with `--provider openai`. Each candidate uses up to three model calls. The default run attempts at most eight drafts. A provider error stops the run and records a short diagnostic in the queue.
 
 ```powershell
 python -m tools.maintain_challenge_bank status

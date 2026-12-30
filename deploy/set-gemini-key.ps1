@@ -2,7 +2,7 @@ param(
   [string]$Target = "ste@192.168.0.15",
   [string]$KeyPath = "$env:USERPROFILE\.ssh\codex_fultons_ed25519",
   [int]$Port = 22,
-  [ValidateSet("GEMINI_API_KEY", "MAP_CLUE_GEMINI_API_KEY")]
+  [ValidateSet("GEMINI_API_KEY", "CHALLENGE_GEMINI_API_KEY")]
   [string]$VariableName = "GEMINI_API_KEY",
   [switch]$NoRestart
 )
@@ -151,7 +151,7 @@ try:
 except (ValueError, UnicodeError) as error:
     raise SystemExit(f"Gemini API key encoding is invalid: {error}") from error
 key_name = os.environ["KEY_NAME"]
-allowed = {"GEMINI_API_KEY", "MAP_CLUE_GEMINI_API_KEY"}
+allowed = {"GEMINI_API_KEY", "CHALLENGE_GEMINI_API_KEY"}
 if key_name not in allowed:
     raise SystemExit("Unsupported Gemini environment variable")
 if (
