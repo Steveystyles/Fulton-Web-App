@@ -35,6 +35,16 @@ POOL_RANGES = ((1, 20),) * 4
 def initialize_database(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_challenge_days (
         game_date TEXT PRIMARY KEY, questions_json TEXT NOT NULL)""")
+    # Each queue entry supplies one question per level. Its date identifies the
+    # published pair, independently of the date a player gets to either one.
+    conn.execute("""CREATE TABLE IF NOT EXISTS daily_challenge_queue (
+        game_date TEXT PRIMARY KEY REFERENCES daily_challenge_days(game_date))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS daily_challenge_player_days (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        game_date TEXT NOT NULL, level INTEGER NOT NULL CHECK(level IN (0, 1)),
+        question_date TEXT NOT NULL REFERENCES daily_challenge_queue(game_date),
+        started INTEGER NOT NULL DEFAULT 0 CHECK(started IN (0, 1)),
+        PRIMARY KEY(user_id, game_date, level))""")
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_challenge_levels (
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         game_date TEXT NOT NULL, level INTEGER NOT NULL CHECK(level BETWEEN 0 AND 3),
@@ -296,18 +306,25 @@ def select_questions(day, recent, extra=(), *, builtins=None):
     return [dict(selected[level], level=level, scoring="per-answer") for level in range(len(order))]
 
 
+def queue_history(conn, day):
+    """Measure spacing by published positions even if nobody plays for a while."""
+    today = date.fromisoformat(day)
+    rows = conn.execute(
+        "SELECT questions_json FROM daily_challenge_days WHERE game_date < ? "
+        "ORDER BY game_date DESC LIMIT 365", (day,))
+    return {(today - timedelta(days=offset)).isoformat(): json.loads(raw)
+            for offset, (raw,) in enumerate(rows, 1)}
+
+
 def current_questions(conn, day):
+    """Read or publish one shared pair for the queue, independent of player progress."""
     date.fromisoformat(day)
     row = conn.execute("SELECT questions_json FROM daily_challenge_days WHERE game_date=?", (day,)).fetchone()
     if row:
         return json.loads(row[0])
     recent = {}
-    start = (date.fromisoformat(day) - timedelta(days=365)).isoformat()
-    for previous_day, snapshot in conn.execute(
-        "SELECT game_date, questions_json FROM daily_challenge_days WHERE game_date >= ? AND game_date < ? "
-        "ORDER BY game_date", (start, day)
-    ):
-        remember_round(recent, previous_day, json.loads(snapshot))
+    for previous_day, snapshot in sorted(queue_history(conn, day).items()):
+        remember_round(recent, previous_day, snapshot)
     approved = approved_questions(conn)
     if os.environ.get("CHALLENGE_REVIEWED_BUILTINS", "").strip() == "1":
         approved = [item for item in approved if item.get("difficultyReviewed") is True]
@@ -320,6 +337,87 @@ def current_questions(conn, day):
                  (day, json.dumps(questions, ensure_ascii=False)))
     return json.loads(conn.execute("SELECT questions_json FROM daily_challenge_days WHERE game_date=?",
                                    (day,)).fetchone()[0])
+
+
+def _player_round(conn, user_id, day):
+    rows = conn.execute(
+        """SELECT p.level, d.questions_json FROM daily_challenge_player_days p
+           JOIN daily_challenge_days d ON d.game_date = p.question_date
+           WHERE p.user_id = ? AND p.game_date = ? ORDER BY p.level""", (user_id, day))
+    return [json.loads(raw)[level] for level, raw in rows]
+
+
+def _queue_start(conn, day):
+    first = conn.execute("SELECT MIN(game_date) FROM daily_challenge_queue").fetchone()[0]
+    if first:
+        return first
+    # Start with the last published two-level round. Older formats keep their
+    # original scoring and are never split into queue entries.
+    previous = conn.execute(
+        "SELECT game_date, questions_json FROM daily_challenge_days WHERE game_date <= ? "
+        "ORDER BY game_date DESC LIMIT 1", (day,)).fetchone()
+    if previous and len(json.loads(previous[1])) == len(ACTIVE_TIERS):
+        first = previous[0]
+    elif previous and previous[0] == day:
+        return None
+    else:
+        current_questions(conn, day)
+        first = day
+    conn.execute("INSERT INTO daily_challenge_queue VALUES (?)", (first,))
+    return first
+
+
+def player_questions(conn, user_id, day):
+    """Resolve both positions once per UK day. Only a tried level moves forward."""
+    date.fromisoformat(day)
+    items = _player_round(conn, user_id, day)
+    if items:
+        return items
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+        items = _player_round(conn, user_id, day)
+        if items:
+            return items
+    first = _queue_start(conn, day)
+    if first is None or day < first:
+        return current_questions(conn, day)
+    previous = conn.execute(
+        """SELECT level, question_date, started FROM daily_challenge_player_days
+           WHERE user_id = ? AND game_date = (
+               SELECT MAX(game_date) FROM daily_challenge_player_days
+               WHERE user_id = ? AND game_date < ?) ORDER BY level""", (user_id, user_id, day)).fetchall()
+    tried = set()
+    if not previous:
+        # Before started flags existed, correct answers and finished levels
+        # were the two durable signs of an attempt.
+        tried = {row[0] for row in conn.execute(
+            """SELECT level FROM daily_challenge_answers WHERE user_id = ? AND game_date = ?
+               UNION SELECT level FROM daily_challenge_levels WHERE user_id = ? AND game_date = ?""",
+            (user_id, first, user_id, first))}
+        previous = [(level, first, level in tried and day > first) for level in range(len(ACTIVE_TIERS))]
+    positions = []
+    for level, question_date, started in previous:
+        if started:
+            following = conn.execute(
+                "SELECT MIN(game_date) FROM daily_challenge_queue WHERE game_date > ? AND game_date <= ?",
+                (question_date, day)).fetchone()[0]
+            if following is None:
+                current_questions(conn, day)
+                conn.execute("INSERT INTO daily_challenge_queue VALUES (?)", (day,))
+                following = day
+            question_date = following
+        positions.append((user_id, day, level, question_date, int(day == first and level in tried)))
+    conn.executemany(
+        "INSERT INTO daily_challenge_player_days (user_id, game_date, level, question_date, started) "
+        "VALUES (?, ?, ?, ?, ?)",
+        positions)
+    return _player_round(conn, user_id, day)
+
+
+def mark_started(conn, user_id, day, level):
+    conn.execute("UPDATE daily_challenge_player_days SET started = 1 "
+                 "WHERE user_id = ? AND game_date = ? AND level = ? AND started = 0",
+                 (user_id, day, level))
 
 
 def public_id(day, item):
@@ -350,19 +448,25 @@ def score_units(item, count, status):
 
 def period_scores(conn, start, end):
     """Yield player scores in hundredths, including unfinished rounds."""
-    days = {day: json.loads(raw) for day, raw in conn.execute(
-        "SELECT game_date, questions_json FROM daily_challenge_days WHERE game_date BETWEEN ? AND ?", (start, end))}
     progress = {}
     for uid, day, level, count, status in conn.execute("""
         SELECT a.user_id, a.game_date, a.level, COUNT(*), l.status
         FROM daily_challenge_answers a LEFT JOIN daily_challenge_levels l USING(user_id, game_date, level)
         WHERE a.game_date BETWEEN ? AND ? GROUP BY a.user_id, a.game_date, a.level
     """, (start, end)):
-        counts, statuses = progress.setdefault((uid, day), ([0] * len(days[day]), {}))
+        if (uid, day) not in progress:
+            questions = _player_round(conn, uid, day)
+            if not questions:
+                # Historical rounds predate individual queue positions.
+                raw = conn.execute("SELECT questions_json FROM daily_challenge_days WHERE game_date = ?",
+                                   (day,)).fetchone()[0]
+                questions = json.loads(raw)
+            progress[uid, day] = (questions, [0] * len(questions), {})
+        _, counts, statuses = progress[uid, day]
         counts[level] = count
         statuses[level] = status
-    for (uid, day), (counts, statuses) in progress.items():
-        yield uid, daily_units(days[day], counts, statuses)
+    for (uid, day), (questions, counts, statuses) in progress.items():
+        yield uid, daily_units(questions, counts, statuses)
 
 
 def _checked_brief(item):
@@ -463,7 +567,10 @@ def question_text(item):
 
 
 def payload(conn, user_id, day):
-    questions = current_questions(conn, day)
+    questions = player_questions(conn, user_id, day)
+    started = {row[0] for row in conn.execute(
+        "SELECT level FROM daily_challenge_player_days WHERE user_id = ? AND game_date = ? AND started = 1",
+        (user_id, day))}
     statuses = dict(conn.execute("SELECT level, status FROM daily_challenge_levels WHERE user_id=? AND game_date=?",
                                 (user_id, day)).fetchall())
     found = {level: [] for level in range(len(questions))}
@@ -478,6 +585,7 @@ def payload(conn, user_id, day):
     # Three-level snapshots keep their original labels and points.
     titles = {2: PLAY_LEVELS, 3: ("Easy", "Hard", "Expert")}.get(len(questions), LEVELS)
     levels = [{"title": titles[i], "required": q["required"], "points": POINTS[i],
+               "started": i in started or bool(found[i]) or i in statuses,
                "earned": counts[i] * POINTS[i] if per_answer else score_units(q, counts[i], statuses.get(i)) / 100,
                "status": statuses.get(i, "active" if i == active else "available" if per_answer else "locked"),
                "count": counts[i]} for i, q in enumerate(questions)]
@@ -507,7 +615,7 @@ def active_question(conn, user_id, day, question_id):
     for item in state["questions"]:
         if item["id"] == question_id:
             level = item["level"]
-            return level, current_questions(conn, day)[level]
+            return level, player_questions(conn, user_id, day)[level]
     raise ValueError("This level is no longer available.")
 
 
@@ -515,6 +623,7 @@ def submit(conn, user_id, day, question_id, guess):
     if not isinstance(guess, str) or not 1 <= len(guess.strip()) <= 100 or not normalize(guess):
         raise ValueError("Enter an answer of up to 100 characters.")
     level, item = active_question(conn, user_id, day, question_id)
+    mark_started(conn, user_id, day, level)
     value = normalize(guess)
     index = next((i for i, answer in enumerate(item["answers"])
                   if value in {normalize(text) for text in [answer["name"], *answer["aliases"]]}), None)
@@ -535,6 +644,7 @@ def skip(conn, user_id, day, question_id):
     level, item = active_question(conn, user_id, day, question_id)
     if item.get("mode") == "pool":
         return finish(conn, user_id, day, question_id)
+    mark_started(conn, user_id, day, level)
     conn.execute("INSERT OR IGNORE INTO daily_challenge_levels VALUES (?, ?, ?, 'skipped')", (user_id, day, level))
     return payload(conn, user_id, day)
 
@@ -542,5 +652,6 @@ def finish(conn, user_id, day, question_id):
     level, item = active_question(conn, user_id, day, question_id)
     if item.get("mode") != "pool":
         raise ValueError("This round uses the original skip rule.")
+    mark_started(conn, user_id, day, level)
     conn.execute("INSERT OR IGNORE INTO daily_challenge_levels VALUES (?, ?, ?, 'completed')", (user_id, day, level))
     return payload(conn, user_id, day)

@@ -133,6 +133,71 @@ class DailyChallengeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             challenge.submit(self.db, 1, self.day, "unknown-id", questions[1]["answers"][0]["name"])
         self.assertEqual(challenge.payload(self.db, 1, self.day)["score"], 0)
+        self.assertEqual([q["started"] for q in wrong["levels"]], [True, False])
+        with self.assertRaises(ValueError):
+            challenge.submit(self.db, 1, self.day, challenge.public_id(self.day, questions[1]), "   ")
+        self.assertFalse(challenge.payload(self.db, 1, self.day)["levels"][1]["started"])
+
+    def test_each_player_advances_only_tried_levels_and_catches_up_in_order(self):
+        start = challenge.player_questions(self.db, 1, self.day)
+        self.assertEqual(challenge.player_questions(self.db, 2, self.day), start)
+        easy = challenge.public_id(self.day, start[0])
+        for _ in range(3):
+            challenge.submit(self.db, 1, self.day, easy, "Incorrect guess")
+        self.assertEqual(challenge.player_questions(self.db, 1, self.day), start)
+        second = challenge.player_questions(self.db, 1, "2026-12-22")
+        self.assertNotEqual(second[0], start[0])
+        self.assertEqual(second[1], start[1])
+        self.assertEqual(challenge.player_questions(self.db, 2, "2026-12-22"), start)
+        self.assertEqual(challenge.player_questions(self.db, 1, "2026-12-23"), second)
+        challenge.finish(self.db, 2, "2026-12-22", challenge.public_id("2026-12-22", start[0]))
+        challenge.finish(self.db, 2, "2026-12-22", challenge.public_id("2026-12-22", start[1]))
+        next_pair = challenge.current_questions(self.db, "2026-12-22")
+        self.assertEqual(challenge.player_questions(self.db, 2, "2027-01-04"), [second[0], next_pair[1]])
+        self.assertEqual(challenge.player_questions(self.db, 1, "2027-01-04"), second)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM daily_challenge_queue").fetchone()[0], 2)
+
+    def test_mixed_round_scores_use_the_players_own_answer_counts(self):
+        start = challenge.player_questions(self.db, 1, self.day)
+        challenge.finish(self.db, 1, self.day, challenge.public_id(self.day, start[0]))
+        day = "2026-12-22"
+        # Use a known different answer count so this exercises the denominator
+        # regardless of which two lists the seeded selector happens to pick.
+        easy = next(q for q in challenge.pool_bank() if q["category"] == "football"
+                    and challenge.play_tier(q["level"]) == 0 and q["required"] != start[0]["required"])
+        pair = challenge.select_questions(day, {})
+        pair[0] = dict(easy, level=0, scoring="per-answer")
+        self.db.execute("INSERT INTO daily_challenge_days VALUES (?, ?)", (day, json.dumps(pair)))
+        for user in (1, 2):
+            items = challenge.player_questions(self.db, user, day)
+            self.assertEqual(items, [pair[0], start[1]] if user == 1 else start)
+            for item in items:
+                for answer in item["answers"]:
+                    state = challenge.submit(self.db, user, day, challenge.public_id(day, item), answer["name"])
+            self.assertEqual(state["leagueScore"], 10)
+        self.assertEqual(dict(challenge.period_scores(self.db, day, day)), {1: 1000, 2: 1000})
+
+    def test_idle_days_do_not_use_queue_positions_or_bypass_record_spacing(self):
+        from tools.single_football_records import single_reference
+        items = challenge.select_questions(self.day, {})
+        items[1] = dict(single_reference("finnan-career")[0], level=1, scoring="per-answer")
+        self.db.execute("INSERT INTO daily_challenge_days VALUES (?,?)", (self.day, json.dumps(items)))
+        challenge.finish(self.db, 1, self.day, challenge.public_id(self.day, items[1]))
+        day = "2027-02-01"
+        self.assertEqual(challenge.queue_history(self.db, day), {"2027-01-31": items})
+        next_round = challenge.player_questions(self.db, 1, day)
+        self.assertEqual(next_round[0], items[0])
+        self.assertNotEqual(next_round[1], items[1])
+        self.assertEqual(challenge.player_questions(self.db, 2, day), items)
+
+    def test_previous_shared_answers_mark_only_the_played_level_on_upgrade(self):
+        start = challenge.current_questions(self.db, self.day)
+        self.db.execute("INSERT INTO daily_challenge_answers VALUES (1, ?, 0, 0)", (self.day,))
+        self.assertEqual(challenge.player_questions(self.db, 1, self.day), start)
+        next_day = challenge.player_questions(self.db, 1, "2026-12-22")
+        self.assertNotEqual(next_day[0], start[0])
+        self.assertEqual(next_day[1], start[1])
+        self.assertEqual(challenge.player_questions(self.db, 2, "2026-12-22"), start)
 
     def test_full_completion_awards_once_and_reveals_solutions(self):
         for question in challenge.current_questions(self.db, self.day):

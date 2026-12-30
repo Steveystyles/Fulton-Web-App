@@ -6056,6 +6056,7 @@ class FultonsHandler(SimpleHTTPRequestHandler):
 
         clear_login_failures(username, client_ip)
         token = create_session(conn, user["id"])
+        daily_challenge.player_questions(conn, user["id"], today_game_date())
         record_audit_event(
             conn,
             "auth.login",

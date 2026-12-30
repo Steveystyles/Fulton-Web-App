@@ -499,6 +499,9 @@ def read_snapshots(path, start, days):
     end = (start + timedelta(days=days)).isoformat()
     with closing(sqlite3.connect(path)) as conn:
         try:
+            has_queue = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'daily_challenge_queue'").fetchone()
+            if has_queue and conn.execute("SELECT 1 FROM daily_challenge_queue LIMIT 1").fetchone():
+                return challenge.queue_history(conn, start.isoformat())
             rows = conn.execute(
                 "SELECT game_date, questions_json FROM daily_challenge_days "
                 "WHERE game_date >= ? AND game_date < ? ORDER BY game_date", (first, end))
