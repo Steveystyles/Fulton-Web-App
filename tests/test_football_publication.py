@@ -40,6 +40,8 @@ class FootballPublicationTests(unittest.TestCase):
                 played_expert.add(items[1]["id"])
             if game.player_record(items[1]):
                 player_days.append(offset)
+            if offset < 14:
+                self.assertLess(game.hard_result_priority(items[1]), 2)
             self.assertLessEqual(sum(map(game.cup_winners, items)), 1)
             for item in items:
                 if item.get("format") == "single" and "last-single" in recent:
@@ -50,7 +52,7 @@ class FootballPublicationTests(unittest.TestCase):
                         self.assertGreaterEqual((date.fromisoformat(day) - date.fromisoformat(recent[key])).days, 30)
             game.remember_round(recent, day, items)
         self.assertEqual(played_expert, former_expert)
-        self.assertGreaterEqual(sum(day < 40 for day in player_days), 5)
+        self.assertEqual(sum(day < 40 for day in player_days), 8)
 
     def test_launch_rolls_back_on_conflicting_id(self):
         item = publication.bank_from_file(publication.LAUNCH)[-1]["question"]
