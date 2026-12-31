@@ -132,32 +132,47 @@ def player_batch(questions, queue, pages, start, limit=BATCH):
     known.update(d["question"]["id"] for d in queue["drafts"])
     known.update(h["id"] for h in queue.get("held", []))
     end = start.year if start.month >= 8 else start.year - 1
-    editions = [("PL", year) for year in range(end - 1, max(2019, end - 7), -1)]
-    editions += [(code, max(y for y in sizes if y <= end)) for code, sizes in player_archive.EDITION_SIZES.items()]
+    editions = [("PL", year, False) for year in range(end - 1, max(2019, end - 7), -1)]
+    if end > player_archive.PL_LAST_SEASON:
+        editions.append(("PL", player_archive.PL_LAST_SEASON, True))
+    editions += [(code, max(y for y in sizes if y <= end), True) for code, sizes in player_archive.EDITION_SIZES.items()]
     candidates = []
     errors = []
-    for code, year in editions:
+    for code, year, career in editions:
         try:
-            records = player_archive.candidates(code, year, pages, career=code != "PL")
+            records = player_archive.candidates(code, year, pages, career=career)
         except (OSError, ValueError) as error:
             errors.append(f"{code} {year}: {str(error)[:100]}")
             continue
         candidates.extend(q for q, _ in records.values() if q["id"] not in known and distinct(q, questions)
-                          and (code != "PL" or q["topic"].endswith(CLUB_FEATS)))
+                          and (career or q["topic"].endswith(CLUB_FEATS)))
     queue["playerSourceErrors"] = errors
     result = []
     history = [*questions, *(d["question"] for d in queue["drafts"] if not queue_issue(d))]
     topics = Counter(q["topic"].split("-players-")[-1] for q in history if game.player_record(q))
     competitions = Counter(game.topic_family(q["topic"]) for q in history if game.player_record(q))
     editions_used = Counter()
+    club_uses = Counter()
+    club_names = set(player_archive.TRIO_CLUBS).union(*player_archive.RIVALS)
+    groups = {q["id"]: {club for club in club_names if club in q["prompt"]}
+              for q in candidates if "-career-clubs-" in q["id"]}
+    for item in history:
+        if "-career-clubs-" in item["id"]:
+            club_uses.update(club for club in club_names if club in item["prompt"])
+    order = {item["id"]: i for i, item in enumerate(candidates)}
 
     def rank(item):
         rule = item["topic"].split("-players-")[-1]
         family = game.topic_family(item["topic"])
-        return (topics[rule], family == "premier", item.get("format") == "single",
+        clubs = groups.get(item["id"], ())
+        return ((family == "premier") != prefer_clubs, topics[rule],
+                not clubs if family == "premier" else False, item.get("format") == "single",
+                sum(club_uses[club] for club in clubs), order[item["id"]] if clubs else 0,
                 editions_used[family, item["scopeNote"]], competitions[family], -int(item["id"].split("-")[3]),
                 item["id"])
     while candidates and len(result) < limit:
+        club_count = sum(q["topic"].startswith("premier-") for q in result)
+        prefer_clubs = club_count <= len(result) - club_count
         item = min(candidates, key=rank)
         candidates.remove(item)
         if item.get("format") == "single" and any(q.get("format") == "single" for q in result):
@@ -167,6 +182,7 @@ def player_batch(questions, queue, pages, start, limit=BATCH):
             continue
         if distinct(item, result):
             result.append(item)
+            club_uses.update(groups.get(item["id"], ()))
             topics[item["topic"].split("-players-")[-1]] += 1
             family = game.topic_family(item["topic"])
             competitions[family] += 1

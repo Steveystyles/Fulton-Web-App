@@ -474,7 +474,7 @@ def review_issue(draft, *, ignore_difficulty=False, allow_missing_fact_check=Fal
                     or question["required"] > MAX_PLAYERS
                     or (question.get("format") == "single" and "-career-" not in question["id"])):
                 return "Invalid player archive identity."
-            source, results = source_urls(match[1], int(match[2]))
+            source, results = source_urls(match[1], int(match[2]), career="-career-" in question["id"])
             check = draft.get("factCheck", {})
             if not check and allow_missing_fact_check:
                 return difficulty_issue

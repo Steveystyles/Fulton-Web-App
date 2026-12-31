@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 import csv
 from datetime import date
 from io import StringIO
+from itertools import combinations
 import re
 
 import daily_challenge as game
@@ -12,6 +13,20 @@ from tools import football_archive as archive
 
 INTERNATIONAL = "https://raw.githubusercontent.com/martj42/international_results/master/"
 FPL = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data/"
+PL_HISTORY = "https://raw.githubusercontent.com/ethankaufman/PL-History-Dashboard/main/data/"
+PL_LAST_SEASON = 2025
+RIVALS = (
+    ("Arsenal", "Tottenham Hotspur"), ("Manchester United", "Manchester City"),
+    ("Liverpool", "Everton"), ("Liverpool", "Manchester United"),
+    ("Leeds United", "Manchester United"), ("Aston Villa", "Birmingham City"),
+    ("Newcastle United", "Sunderland"), ("Southampton", "Portsmouth"),
+    ("Nottingham Forest", "Derby County"), ("West Bromwich Albion", "Wolverhampton Wanderers"),
+    ("Brighton & Hove Albion", "Crystal Palace"), ("Chelsea", "Tottenham Hotspur"),
+    ("Arsenal", "Liverpool"), ("Arsenal", "Manchester United"), ("Arsenal", "Aston Villa"),
+    ("Manchester City", "Tottenham Hotspur"), ("Manchester United", "Tottenham Hotspur"),
+)
+TRIO_CLUBS = ("Arsenal", "Chelsea", "Liverpool", "Manchester City", "Manchester United", "Tottenham Hotspur",
+              "Everton", "Newcastle United", "West Ham United", "Aston Villa")
 COMPETITIONS = {"WC": "FIFA World Cup", "EU": "UEFA Euro"}
 PREFIX = "ai-player-"
 KIND = "complete-player-archive"
@@ -26,6 +41,7 @@ EDITION_SIZES = {
            2016: 51, 2021: 51, 2024: 51},
 }
 FULL_NAMES = {
+    "Andrew Cole": "Andy Cole",
     "Bruno Borges Fernandes": "Bruno Fernandes", "Bruno Miguel Borges Fernandes": "Bruno Fernandes",
     "Cristiano Ronaldo dos Santos Aveiro": "Cristiano Ronaldo", "Darwin Núñez Ribeiro": "Darwin Núñez",
     "Gabriel Fernando de Jesus": "Gabriel Jesus", "Gabriel Martinelli Silva": "Gabriel Martinelli",
@@ -34,7 +50,9 @@ FULL_NAMES = {
 }
 
 
-def source_urls(code, year):
+def source_urls(code, year, *, career=False):
+    if code == "PL" and career:
+        return PL_HISTORY + "player_seasons.csv", PL_HISTORY + "appearances_lean.csv"
     if code == "PL":
         season = f"{year}-{(year + 1) % 100:02}"
         return FPL + season + "/gws/merged_gw.csv", archive.source_url("E0", year)
@@ -142,6 +160,80 @@ def league_records(year, pages):
         if len(clubs) > 1:
             records["two-clubs"][name] = list(clubs.values())
     return records, [name for _, name in roster]
+
+
+def club_appearances(year, pages):
+    """Match playing records by league player ID. A squad place alone never qualifies."""
+    if year != PL_LAST_SEASON:
+        raise ValueError("Unsupported Premier League archive.")
+    seasons_url, lineups_url = source_urls("PL", year, career=True)
+    fixtures = {}
+    clubs = defaultdict(set)
+    for row in rows(PL_HISTORY + "matches.csv", pages):
+        match = row["match_id"]
+        season = int(row["season"][:4])
+        if match in fixtures or row["home"] == row["away"]:
+            raise ValueError("Duplicate or invalid Premier League fixture.")
+        fixtures[match] = (season, row["home"], row["away"])
+        clubs[season].update((row["home"], row["away"]))
+    sizes = {y: 22 if y < 1995 else 20 for y in range(1992, year + 1)}
+    if (Counter(y for y, _, _ in fixtures.values()) != {y: n * (n - 1) for y, n in sizes.items()}
+            or set(clubs) != set(sizes) or any(len(clubs[y]) != n for y, n in sizes.items())
+            or len(set(fixtures.values())) != len(fixtures)):
+        raise ValueError("Incomplete Premier League fixture history.")
+    names, stats = {}, {}
+    for row in rows(seasons_url, pages):
+        player, name = row["player_id"], row["player"].strip()
+        season, club = int(row["season"][:4]), row["club"]
+        key = (player, season, club)
+        appearances = int(row["appearances"])
+        if (not player or not name or names.setdefault(player, name) != name or key in stats
+                or club not in clubs[season] or not 0 <= appearances <= 2 * (sizes[season] - 1)):
+            raise ValueError("Invalid player season record.")
+        stats[key] = appearances
+    played, seen = Counter(), set()
+    for row in rows(lineups_url, pages):
+        match, player, side = row["match_id"], row["player_id"], row["side"]
+        if side not in ("H", "A") or (match, player) in seen or match not in fixtures:
+            raise ValueError("Duplicate or invalid appearance.")
+        seen.add((match, player))
+        season, home, away = fixtures[match]
+        played[player, season, home if side == "H" else away] += 1
+    # The official season totals occasionally differ from line-up counts. Both must
+    # agree that a player appeared for that club in that season, including loans.
+    if played.keys() != {key for key, total in stats.items() if total > 0}:
+        raise ValueError("Club appearances disagree with the season records.")
+    by_club = defaultdict(dict)
+    for player, season, club in sorted(played):
+        by_club[club].setdefault(player, season)
+    return by_club, names
+
+
+def club_records(year, pages):
+    by_club, names = club_appearances(year, pages)
+    records = {}
+    for group in (*RIVALS, *combinations(TRIO_CLUBS, 3)):
+        shared = set.intersection(*(set(by_club[club]) for club in group))
+        if not 1 <= len(shared) <= MAX_PLAYERS:
+            continue
+        rule = "clubs-" + "-".join(group).lower().replace(" ", "-")
+        rule = rule.replace("manchester-", "man-").replace("tottenham-hotspur", "spurs").replace("newcastle-united", "newcastle")
+        rule = rule.replace("west-ham-united", "west-ham").replace("wolverhampton-wanderers", "wolves")
+        rule = rule.replace("brighton-&-hove-albion", "brighton")
+        title = ("both " if len(group) == 2 else "") + ", ".join(group[:-1]) + " and " + group[-1]
+        records[rule] = {}
+        for player in sorted(shared):
+            evidence = []
+            for club in group:
+                season = by_club[club][player]
+                first = f"{season}–{(season + 1) % 100:02}" if season != 1999 else "1999–2000"
+                evidence.append(f"{club} ({first})")
+            records[rule][names[player]] = ["First Premier League appearances · " + ", ".join(evidence)]
+        if len(records[rule]) != len(shared):
+            del records[rule]
+            continue
+        records[rule] = (f"played for {title}", records[rule])
+    return records, list(names.values())
 
 
 def tournament_matches(code, year, pages, *, history=False):
@@ -298,23 +390,31 @@ def candidates(code, year, pages, *, career=False):
     key = (code, year, career)
     if key not in pages:
         try:
-            if career:
+            if career and code == "PL":
+                records, roster = club_records(year, pages)
+            elif career:
                 records, roster = career_records(code, year, pages)
             else:
                 records, roster = league_records(year, pages) if code == "PL" else tournament_records(code, year, pages)
         except (KeyError, TypeError, csv.Error) as error:
             raise ValueError("Incomplete player source fields.") from error
-        if career:
+        if career and code == "PL":
+            scope = f"Premier League appearances · 1992–93 to {year}–{(year + 1) % 100:02}"
+        elif career:
             scope = f"Through {year} · Shoot-outs don’t count"
         elif code == "PL":
             scope = f"{year}–{(year + 1) % 100:02}"
         else:
             scope = "2020 (played in 2021)" if year == 2021 else str(year)
-        source, results = source_urls(code, year)
+        source, results = source_urls(code, year, career=career)
         competition = {"WC": "men’s World Cup", "EU": "men’s Euros", "PL": "Premier League"}[code]
         family = {"WC": "world-cup", "EU": "euro", "PL": "premier"}[code]
         checked = {}
         for rule, players in records.items():
+            if rule.startswith("clubs-"):
+                ending, players = players
+            else:
+                ending = HEADINGS[rule].format(competition=competition)
             if not (1 if career else 2) <= len(players) <= MAX_PLAYERS:
                 continue
             if any(roster.count(name) != 1 for name in players):
@@ -322,7 +422,6 @@ def candidates(code, year, pages, *, career=False):
             if len({game.normalize(FULL_NAMES.get(name, name)) for name in players}) != len(players):
                 continue
             accepted = player_names(players, roster)
-            ending = HEADINGS[rule].format(competition=competition)
             if rule == "four-editions" and code == "EU":
                 ending = "scored at four or more men's Euros"
             if rule == "two-finals" and code == "EU":
