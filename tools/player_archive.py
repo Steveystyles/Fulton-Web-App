@@ -15,6 +15,16 @@ FPL = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/d
 COMPETITIONS = {"WC": "FIFA World Cup", "EU": "UEFA Euro"}
 PREFIX = "ai-player-"
 KIND = "complete-player-archive"
+MAX_PLAYERS = 8
+EDITION_SIZES = {
+    "WC": {1930: 18, 1934: 17, 1938: 18, 1950: 22, 1954: 26, 1958: 35,
+           1962: 32, 1966: 32, 1970: 32, 1974: 38, 1978: 38, 1982: 52, 1986: 52,
+           1990: 52, 1994: 52, 1998: 64, 2002: 64, 2006: 64, 2010: 64, 2014: 64,
+           2018: 64, 2022: 64, 2026: 104},
+    "EU": {1960: 4, 1964: 4, 1968: 5, 1972: 4, 1976: 4, 1980: 14, 1984: 15,
+           1988: 15, 1992: 15, 1996: 31, 2000: 31, 2004: 31, 2008: 31, 2012: 31,
+           2016: 51, 2021: 51, 2024: 51},
+}
 FULL_NAMES = {
     "Bruno Borges Fernandes": "Bruno Fernandes", "Bruno Miguel Borges Fernandes": "Bruno Fernandes",
     "Cristiano Ronaldo dos Santos Aveiro": "Cristiano Ronaldo", "Darwin Núñez Ribeiro": "Darwin Núñez",
@@ -80,6 +90,7 @@ def league_records(year, pages):
         raise ValueError("Incomplete league club identifiers.")
     scores, fixture_ids, seen, roster = Counter(), {}, set(), set()
     scorers = {}
+    scored_for = defaultdict(dict)
     records = defaultdict(lambda: defaultdict(list))
     for row in rows(source_urls("PL", year)[0], pages):
         team = archive.club_name(short.get(row["team"], row["team"]))
@@ -108,6 +119,7 @@ def league_records(year, pages):
             raise ValueError("Inconsistent goalscorer identity.")
         scored, conceded = score if home else score[::-1]
         detail = f"{match[0]} {score[0]}–{score[1]} {match[1]} ({goals} scored)"
+        scored_for[name].setdefault(team, detail)
         if goals >= 3:
             add(records, "hat-trick", name, detail)
         if goals >= 2 and not home and scored > conceded:
@@ -126,22 +138,28 @@ def league_records(year, pages):
         raise ValueError("Incomplete player fixtures.")
     if any((scores[match, match[0]], scores[match, match[1]]) != score for match, score in expected.items()):
         raise ValueError("Player goals do not reconcile with the league scores.")
+    for name, clubs in scored_for.items():
+        if len(clubs) > 1:
+            records["two-clubs"][name] = list(clubs.values())
     return records, [name for _, name in roster]
 
 
-def tournament_records(code, year, pages):
+def tournament_matches(code, year, pages, *, history=False):
     """Check all match scores before using individual goals. Shoot-outs are separate."""
     goals_url, results_url = source_urls(code, year)
     fixtures = {}
     for row in rows(results_url, pages):
-        if row["tournament"] != COMPETITIONS[code] or row["date"][:4] != str(year):
+        if row["tournament"] != COMPETITIONS[code]:
+            continue
+        edition = int(row["date"][:4])
+        if edition > year or (not history and edition != year):
             continue
         key = (row["date"], row["home_team"], row["away_team"])
         if key in fixtures or key[1] == key[2]:
             raise ValueError("Duplicate tournament fixture.")
         fixtures[key] = (int(row["home_score"]), int(row["away_score"]))
-    count = (104 if year >= 2026 else 64) if code == "WC" else (51 if year >= 2016 else 31)
-    if len(fixtures) != count:
+    sizes = {y: n for y, n in EDITION_SIZES[code].items() if y <= year and (history or y == year)}
+    if not sizes or Counter(int(k[0][:4]) for k in fixtures) != sizes:
         raise ValueError("Incomplete tournament results.")
     events = defaultdict(list)
     roster = set()
@@ -158,14 +176,22 @@ def tournament_records(code, year, pages):
         if not own:
             roster.add((name, team))
         events[key].append((minute, name, team, own, row["penalty"] == "TRUE"))
-    records = defaultdict(lambda: defaultdict(list))
-    goal_totals = Counter()
     for match, score in fixtures.items():
         _, home, away = match
         goals = events[match]
         totals = Counter(event[2] for event in goals)
         if (totals[home], totals[away]) != score or len(set(goals)) != len(goals):
             raise ValueError("Scorer data disagrees with the tournament scores.")
+    return fixtures, events, [name for name, _ in roster]
+
+
+def tournament_records(code, year, pages):
+    fixtures, events, roster = tournament_matches(code, year, pages)
+    records = defaultdict(lambda: defaultdict(list))
+    goal_totals = Counter()
+    for match, score in fixtures.items():
+        _, home, away = match
+        goals = events[match]
         by_player = defaultdict(list)
         for minute, name, team, own, penalty in goals:
             if not own:
@@ -190,16 +216,73 @@ def tournament_records(code, year, pages):
                 add(records, "late-winner", name, detail)
     records["four-goals"] = {name: matches for name, matches in records.pop("total").items()
                             if goal_totals[name] >= 4}
-    return records, [name for name, _ in roster]
+    return records, roster
+
+
+def career_records(code, year, pages):
+    """Find connections across the full competition, including the 1968 Euros final replay."""
+    fixtures, events, roster = tournament_matches(code, year, pages, history=True)
+    finals = {day[:4]: day for day, _, _ in sorted(fixtures)}
+    records = defaultdict(lambda: defaultdict(list))
+    goals_by_edition = defaultdict(lambda: defaultdict(list))
+    finals_by_player = defaultdict(list)
+    hat_tricks = defaultdict(list)
+    for match, score in sorted(fixtures.items()):
+        day, home, away = match
+        edition = day[:4]
+        final = (day == finals[edition] and edition != "1950") or day == "1968-06-08"
+        strikes = defaultdict(list)
+        own = set()
+        for minute, name, team, own_goal, penalty in events[match]:
+            if own_goal:
+                own.add(name)
+            else:
+                strikes[name].append((minute, penalty))
+        for name, goals in strikes.items():
+            times = ", ".join(f"{minute}′" + (" pen" if penalty else "") for minute, penalty in goals)
+            detail = f"{edition} · {home} {score[0]}–{score[1]} {away} ({times})"
+            goals_by_edition[name][edition].append(detail)
+            if final:
+                finals_by_player[name].append(detail)
+            if len(goals) >= 3:
+                hat_tricks[name].append(detail)
+            if name in own:
+                own_minutes = [str(m) for m, player, _, own_goal, _ in events[match] if player == name and own_goal]
+                detail += " and an own goal at " + ", ".join(own_minutes) + "′"
+                add(records, "both-ends", name, detail)
+                if final:
+                    add(records, "both-ends-final", name, detail)
+            if final and len(goals) >= 3:
+                add(records, "final-hat-trick", name, detail)
+    for name, editions in goals_by_edition.items():
+        final_goals = finals_by_player[name]
+        triples = hat_tricks[name]
+        if len(editions) >= 4:
+            records["four-editions"][name] = [games[0] for games in editions.values()]
+        if len({match[:4] for match in final_goals}) >= 2:
+            records["two-finals"][name] = final_goals
+        if len({match[:4] for match in triples}) >= 2:
+            records["two-hat-tricks"][name] = triples
+        if triples and final_goals and code == "EU":
+            records["hat-trick-and-final"][name] = list(dict.fromkeys(triples + final_goals))
+    return records, roster
 
 
 HEADINGS = {
+    "both-ends": "scored at both ends in the same match at the {competition}",
+    "both-ends-final": "scored at both ends in a {competition} final",
+    "final-hat-trick": "scored a hat-trick in a {competition} final",
+    "four-editions": "scored at four or more men's World Cups",
+    "two-finals": "scored in two different {competition} finals",
+    "two-hat-tricks": "scored hat-tricks at two different men's World Cups",
+    "hat-trick-and-final": "scored both a hat-trick and a goal in the final at the {competition}",
     "hat-trick": "scored a Premier League hat-trick",
     "away-brace": "scored at least twice in an away win in the Premier League",
     "losing-brace": "scored at least twice and still lost in the Premier League",
     "draw-brace": "scored at least twice in a Premier League draw",
     "short-brace": "scored at least twice in a Premier League game despite playing fewer than 45 minutes",
     "own-goal": "scored at both ends in the same Premier League game",
+    "two-clubs": "scored for two different clubs in the same Premier League season",
     "big-brace": "scored at least twice in a Premier League match against Arsenal, Liverpool, Manchester City or Manchester United",
     "brace": "scored at least twice in one match at the {competition}",
     "early": "scored in the first ten minutes of a match at the {competition}",
@@ -210,15 +293,20 @@ HEADINGS = {
 }
 
 
-def candidates(code, year, pages):
+def candidates(code, year, pages, *, career=False):
     """Cache the checked lists for one pass, never across review and publication."""
-    key = (code, year)
+    key = (code, year, career)
     if key not in pages:
         try:
-            records, roster = league_records(year, pages) if code == "PL" else tournament_records(code, year, pages)
+            if career:
+                records, roster = career_records(code, year, pages)
+            else:
+                records, roster = league_records(year, pages) if code == "PL" else tournament_records(code, year, pages)
         except (KeyError, TypeError, csv.Error) as error:
             raise ValueError("Incomplete player source fields.") from error
-        if code == "PL":
+        if career:
+            scope = f"Through {year} · Shoot-outs don’t count"
+        elif code == "PL":
             scope = f"{year}–{(year + 1) % 100:02}"
         else:
             scope = "2020 (played in 2021)" if year == 2021 else str(year)
@@ -227,15 +315,26 @@ def candidates(code, year, pages):
         family = {"WC": "world-cup", "EU": "euro", "PL": "premier"}[code]
         checked = {}
         for rule, players in records.items():
-            if not 2 <= len(players) <= 20 or any(roster.count(name) != 1 for name in players):
+            if not (1 if career else 2) <= len(players) <= MAX_PLAYERS:
+                continue
+            if any(roster.count(name) != 1 for name in players):
                 continue
             if len({game.normalize(FULL_NAMES.get(name, name)) for name in players}) != len(players):
                 continue
             accepted = player_names(players, roster)
-            prompt = "Name the players who " + HEADINGS[rule].format(competition=competition) + "."
+            ending = HEADINGS[rule].format(competition=competition)
+            if rule == "four-editions" and code == "EU":
+                ending = "scored at four or more men's Euros"
+            if rule == "two-finals" and code == "EU":
+                ending = "scored in two different men's European Championship finals"
+            prompt = ("Name the only player who " if len(players) == 1 else "Name the players who ") + ending + "."
+            if career:
+                rule = "career-" + rule
             item = {"id": f"{PREFIX}{code}-{year}-{rule}", "category": "football", "mode": "pool",
                     "topic": family + "-players-" + rule, "prompt": prompt, "scopeNote": scope,
                     "source": source, "answers": accepted, "required": len(accepted)}
+            if len(players) == 1:
+                item["format"] = "single"
             check = {"passed": True, "kind": KIND, "source": source, "corroborationSource": results,
                      "checkedAnswers": len(accepted), "records": {
                          FULL_NAMES.get(name, name): f"{FULL_NAMES.get(name, name)} · " + " · ".join(details)
@@ -256,8 +355,15 @@ def reconstruct(item, pages):
         raise ValueError("Open or unsupported player competition.")
     if today.month < 8 and (year == today.year or (code == "PL" and year == today.year - 1)):
         raise ValueError("Open or unsupported player competition.")
-    expected, check = candidates(code, year, pages).get(item["id"], (None, None))
+    career = match[3].startswith("career-")
+    expected, check = candidates(code, year, pages, career=career).get(item["id"], (None, None))
     if expected is None or any(item.get(k) != v for k, v in expected.items() if k != "prompt"):
         raise ValueError("Player list, scope or aliases have changed.")
-    archive.validate_wording(item["prompt"], expected["prompt"])
+    if item.get("format") != expected.get("format"):
+        raise ValueError("The player record format changed.")
+    if item.get("format") == "single":
+        if item["prompt"] != expected["prompt"]:
+            raise ValueError("The unique record wording changed.")
+    else:
+        archive.validate_wording(item["prompt"], expected["prompt"])
     return check

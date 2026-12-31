@@ -16,6 +16,7 @@ from tools.maintain_challenge_bank import (ROOT, TARGET, answer_overlap, forecas
 
 LAUNCH = ROOT / "deploy" / "name-as-many.json"
 BATCH = 8
+CLUB_FEATS = ("-own-goal", "-two-clubs", "-short-brace", "-losing-brace")
 
 
 def ask_batch(writer, role, instructions, records, fields):
@@ -41,7 +42,8 @@ def draft_batch(records, pages, writer, *, held=None):
     briefs = [{"id": q["id"], "prompt": q["prompt"]} for q in records]
     wording = ask_batch(writer, "generate",
         "Write short UK football list questions from these checked briefs. Use 'Name the clubs...', "
-        "'Name the players...' or 'Name the countries...' and a final full stop. Keep each supplied achievement exactly as written "
+        "'Name the players...', 'Name the only player...' or 'Name the countries...' and a final full stop. "
+        "Lead with the shared achievement. Keep each supplied achievement exactly as written "
         "if it already sounds natural. The season or year is displayed separately. Return each ID exactly "
         "once, with its prompt. The app shows dates separately. Never supply an answer "
         "or change a threshold. Use the supplied prompt verbatim when in doubt.", briefs, {"prompt": {"type": "string"}})
@@ -96,6 +98,10 @@ def draft_batch(records, pages, writer, *, held=None):
             if held is not None:
                 held.append({"id": key, "reason": assessment["reason"]})
             continue
+        if item.get("format") == "single" and game.play_label(assessment["level"]) != "Hard":
+            if held is not None:
+                held.append({"id": key, "reason": "Unique record needs a Hard rating."})
+            continue
         item["level"] = game.LEVELS.index(game.play_label(assessment["level"]))
         if check.get("kind") == player_archive.KIND:
             item["explanation"] = "\n".join(check["records"][a["name"]] for a in item["answers"])
@@ -127,17 +133,17 @@ def player_batch(questions, queue, pages, start, limit=BATCH):
     known.update(h["id"] for h in queue.get("held", []))
     end = start.year if start.month >= 8 else start.year - 1
     editions = [("PL", year) for year in range(end - 1, max(2019, end - 7), -1)]
-    editions += [("WC", year) for year in range(2026, 1997, -4) if year <= end]
-    editions += [("EU", year) for year in (2024, 2021, 2016, 2012, 2008, 2004, 2000) if year <= end]
+    editions += [(code, max(y for y in sizes if y <= end)) for code, sizes in player_archive.EDITION_SIZES.items()]
     candidates = []
     errors = []
     for code, year in editions:
         try:
-            records = player_archive.candidates(code, year, pages)
+            records = player_archive.candidates(code, year, pages, career=code != "PL")
         except (OSError, ValueError) as error:
             errors.append(f"{code} {year}: {str(error)[:100]}")
             continue
-        candidates.extend(q for q, _ in records.values() if q["id"] not in known and distinct(q, questions))
+        candidates.extend(q for q, _ in records.values() if q["id"] not in known and distinct(q, questions)
+                          and (code != "PL" or q["topic"].endswith(CLUB_FEATS)))
     queue["playerSourceErrors"] = errors
     result = []
     history = [*questions, *(d["question"] for d in queue["drafts"] if not queue_issue(d))]
@@ -148,11 +154,17 @@ def player_batch(questions, queue, pages, start, limit=BATCH):
     def rank(item):
         rule = item["topic"].split("-players-")[-1]
         family = game.topic_family(item["topic"])
-        return (topics[rule], editions_used[family, item["scopeNote"]], competitions[family],
-                -int(item["scopeNote"][:4]), item["id"])
+        return (topics[rule], family == "premier", item.get("format") == "single",
+                editions_used[family, item["scopeNote"]], competitions[family], -int(item["id"].split("-")[3]),
+                item["id"])
     while candidates and len(result) < limit:
         item = min(candidates, key=rank)
         candidates.remove(item)
+        if item.get("format") == "single" and any(q.get("format") == "single" for q in result):
+            continue
+        if any(item["topic"].endswith(suffix) and any(q["topic"].endswith(suffix) for q in result)
+               for suffix in ("-both-ends", "-four-editions", "-two-finals", "-losing-brace", "-short-brace")):
+            continue
         if distinct(item, result):
             result.append(item)
             topics[item["topic"].split("-players-")[-1]] += 1
@@ -173,6 +185,13 @@ def player_supply(questions, snapshots, queue):
 
 def stage_players(questions, snapshots, queue, writer, today, checkpoint):
     """Prepare a review batch only. The worker never imports player drafts."""
+    # Preserve the original trial for audit, outside the pending review list.
+    retired = [d for d in queue["drafts"] if d["question"]["id"].startswith(player_archive.PREFIX)
+               and "-career-" not in d["question"]["id"] and not d["question"]["topic"].endswith(CLUB_FEATS)]
+    if retired:
+        queue.setdefault("supersededPlayerDrafts", []).extend(retired)
+        queue["drafts"] = [d for d in queue["drafts"] if d not in retired]
+        checkpoint()
     live, pending = player_supply(questions, snapshots, queue)
     missing = TARGET["football"] - live - pending
     if missing <= 0:
@@ -184,7 +203,8 @@ def stage_players(questions, snapshots, queue, writer, today, checkpoint):
     batch = queue["playerBatch"]
     if not batch:
         queue.pop("playerBatch")
-        raise ValueError("No new complete player records in this pass.")
+        queue["playerSourceErrors"].append("No unused player records in this pass.")
+        return
     held = []
     drafts = draft_batch(batch, pages, writer, held=held)
     existing = [*questions, *(d["question"] for d in queue["drafts"] if not queue_issue(d))]
