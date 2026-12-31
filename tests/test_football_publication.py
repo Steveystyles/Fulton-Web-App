@@ -105,6 +105,29 @@ class FootballPublicationTests(unittest.TestCase):
         self.assertEqual(lists["shootouts"], {"Morocco", "Portugal"})
         self.assertEqual(lists["clean-sheets"], {"Morocco", "Spain", "Portugal", "England"})
 
+    def test_career_records_check_every_edition_and_exclude_shootouts(self):
+        goals, results = player_archive.source_urls("WC", 2022)
+        pages = {results: "date,home_team,away_team,home_score,away_score,tournament\n",
+                 goals: "date,home_team,away_team,team,scorer,minute,own_goal,penalty\n"}
+        for year in (2018, 2022):
+            match = f"{year}-07-15,Home,Away"
+            pages[results] += f"{match},2,1,FIFA World Cup\n"
+            pages[goals] += f"{match},Home,Alex Smith,12,FALSE,FALSE\n"
+            pages[goals] += f"{match},Home,Robin Jones,45,FALSE,FALSE\n"
+            pages[goals] += f"{match},Away,Alex Smith,68,TRUE,FALSE\n"
+        with patch.dict(player_archive.EDITION_SIZES, {"WC": {2018: 1, 2022: 1}}):
+            records = player_archive.candidates("WC", 2022, pages, career=True)
+            item, check = records["ai-player-WC-2022-career-two-finals"]
+            self.assertEqual(item["required"], 2)
+            self.assertIn("2018", check["records"]["Alex Smith"])
+            self.assertIn("2022", check["records"]["Alex Smith"])
+            single, _ = records["ai-player-WC-2022-career-both-ends-final"]
+            self.assertEqual(single["format"], "single")
+            self.assertEqual(single["answers"][0]["name"], "Alex Smith")
+            with self.assertRaisesRegex(ValueError, "Incomplete tournament"):
+                player_archive.candidates("WC", 2022, {results: pages[results].split("2022")[0],
+                                                      goals: pages[goals]}, career=True)
+
     def test_player_questions_are_reconstructed_and_held_for_review(self):
         goals, results = player_archive.source_urls("EU", 2012)
         pages = {results: "date,home_team,away_team,home_score,away_score,tournament\n",
