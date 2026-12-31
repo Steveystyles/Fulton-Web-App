@@ -9,6 +9,7 @@ from unittest.mock import patch
 import daily_challenge as game
 from tools import football_archive as archive
 from tools import football_publication as publication
+from tools import player_archive
 
 
 class FootballPublicationTests(unittest.TestCase):
@@ -103,6 +104,46 @@ class FootballPublicationTests(unittest.TestCase):
         lists = {key: names for key, _, names in archive.tournament_lists("WC", matches)}
         self.assertEqual(lists["shootouts"], {"Morocco", "Portugal"})
         self.assertEqual(lists["clean-sheets"], {"Morocco", "Spain", "Portugal", "England"})
+
+    def test_player_questions_are_reconstructed_and_held_for_review(self):
+        goals, results = player_archive.source_urls("EU", 2012)
+        pages = {results: "date,home_team,away_team,home_score,away_score,tournament\n",
+                 goals: "date,home_team,away_team,team,scorer,minute,own_goal,penalty\n"}
+        for i in range(31):
+            match = f"2012-06-{i+1:02},Club {i},Away {i}"
+            pages[results] += f"{match},{2 if i < 2 else 0},0,UEFA Euro\n"
+            if i < 2:
+                for minute in (25, 65):
+                    pages[goals] += f"{match},Club {i},Player {i} Smith,{minute},FALSE,FALSE\n"
+        item, check = player_archive.candidates("EU", 2012, pages)["ai-player-EU-2012-brace"]
+        self.assertEqual([a["aliases"] for a in item["answers"]], [[], []])
+        self.assertEqual(player_archive.player_names(["Alice Jones"], ["Alice Jones", "Sam Smith"])[0]["aliases"],
+                         ["Jones"])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            player_archive.reconstruct(dict(item, answers=item["answers"][:1]), pages)
+        with self.assertRaisesRegex(ValueError, "scores"):
+            player_archive.reconstruct(item, {results: pages[results], goals: pages[goals].rsplit("\n", 2)[0]})
+
+        def writer(role, prompt, schema):
+            if role == "generate":
+                return {"items": [{"id": "1", "prompt": item["prompt"]}]}
+            if "passed" in schema["properties"]["items"]["items"]["properties"]:
+                return {"items": [{"id": "1", "passed": True, "reason": "The goals match the question."}]}
+            return {"items": [{"id": "1", "level": "Hard", "reason": "Unfamiliar tournament scorers."}]}
+
+        with patch.object(publication, "fresh_counts", return_value={0: 40, 2: 40}), \
+                patch.object(publication, "player_batch", return_value=[item]), \
+                patch.object(player_archive, "reconstruct", return_value=check), \
+                patch.object(publication, "coverage", return_value=40):
+            self.assertIsNone(publication.maintain(self.database, self.queue, writer, review_players=True))
+        queue = publication.load_queue(self.queue)
+        draft, = queue["drafts"]
+        self.assertIsNone(publication.queue_issue(draft))
+        self.assertIn("Club 0 2–0 Away 0", draft["question"]["explanation"])
+        self.assertEqual(publication.publish(self.db, [draft], pages), 0)
+        self.assertEqual(game.approved_questions(self.db), [])
+        status = json.loads(self.queue.with_name("challenge-status.json").read_text())
+        self.assertEqual(status["players"], {"fresh": 0, "awaitingReview": 1, "target": 40})
 
     def test_worker_retries_without_rewriting_or_publishing_unchecked_drafts(self):
         rows = ["Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR,Odds"]

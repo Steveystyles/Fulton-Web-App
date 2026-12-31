@@ -1,13 +1,14 @@
 """Generate and publish only verifiable football lists. No model supplies answers."""
 from collections import Counter
 from contextlib import closing
+import hashlib
 from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
 
 import daily_challenge as game
-from tools import football_archive as archive
+from tools import football_archive as archive, player_archive
 from tools.challenge_difficulty import RUBRIC, count_based_reason, validate_assessment
 from tools.draft_daily_challenge import approve, digest
 from tools.maintain_challenge_bank import (ROOT, TARGET, answer_overlap, forecast, game_today, load_queue,
@@ -39,8 +40,8 @@ def draft_batch(records, pages, writer, *, held=None):
     """Use separate calls for wording, accuracy and difficulty; reconstruct every match list."""
     briefs = [{"id": q["id"], "prompt": q["prompt"]} for q in records]
     wording = ask_batch(writer, "generate",
-        "Write short UK football list questions from these checked briefs. Use 'Name the clubs...' or "
-        "'Name the countries...' and a final full stop. Keep each supplied achievement exactly as written "
+        "Write short UK football list questions from these checked briefs. Use 'Name the clubs...', "
+        "'Name the players...' or 'Name the countries...' and a final full stop. Keep each supplied achievement exactly as written "
         "if it already sounds natural. The season or year is displayed separately. Return each ID exactly "
         "once, with its prompt. The app shows dates separately. Never supply an answer "
         "or change a threshold. Use the supplied prompt verbatim when in doubt.", briefs, {"prompt": {"type": "string"}})
@@ -51,7 +52,8 @@ def draft_batch(records, pages, writer, *, held=None):
             raise ValueError("Missing list wording.")
         item = dict(record, prompt=prompt)
         try:
-            check = archive.reconstruct(item, pages)
+            source = player_archive if item["id"].startswith(player_archive.PREFIX) else archive
+            check = source.reconstruct(item, pages)
         except ValueError as error:
             if held is not None:
                 held.append({"id": item["id"], "reason": str(error)})
@@ -78,6 +80,7 @@ def draft_batch(records, pages, writer, *, held=None):
     ratings = ask_batch(writer, "critic", RUBRIC + " Rate each question independently. "
         "Treat well-known recent tournaments and recognisable top-four finishes as Easy. "
         "Detailed results against one club, away wins and unusual historical records can merit Hard. "
+        "For player questions consider the fame of the players and how memorable the matches were. "
         "Mention a football event or achievement, never the number of answers or need to recall the entire list. "
         "Use the actual content and familiarity. Return one judgement per ID.",
         [{k:v for k,v in item.items() if k in ("id", "prompt", "scope", "answers")} for item in checks],
@@ -94,6 +97,9 @@ def draft_batch(records, pages, writer, *, held=None):
                 held.append({"id": key, "reason": assessment["reason"]})
             continue
         item["level"] = game.LEVELS.index(game.play_label(assessment["level"]))
+        if check.get("kind") == player_archive.KIND:
+            item["explanation"] = "\n".join(check["records"][a["name"]] for a in item["answers"])
+            item["sources"] = [{"answer": a["name"], "url": check["corroborationSource"]} for a in item["answers"]]
         evidence = [{"answer": answer["name"], "sources": [{"source_url": item["source"],
                     "title": item["prompt"], "snippet": "Reconstructed from complete results",
                     "excerpt": check["records"][answer["name"]]}]} for answer in item["answers"]]
@@ -112,6 +118,88 @@ def distinct(item, existing):
         if item["topic"] == other["topic"] and answer_overlap(item, other) > .75:
             return False
     return True
+
+
+def player_batch(questions, queue, pages, start, limit=BATCH):
+    """Choose varied player facts from closed competitions, independently of team supply."""
+    known = {q["id"] for q in questions}
+    known.update(d["question"]["id"] for d in queue["drafts"])
+    known.update(h["id"] for h in queue.get("held", []))
+    end = start.year if start.month >= 8 else start.year - 1
+    editions = [("PL", year) for year in range(end - 1, max(2019, end - 7), -1)]
+    editions += [("WC", year) for year in range(2026, 1997, -4) if year <= end]
+    editions += [("EU", year) for year in (2024, 2021, 2016, 2012, 2008, 2004, 2000) if year <= end]
+    candidates = []
+    errors = []
+    for code, year in editions:
+        try:
+            records = player_archive.candidates(code, year, pages)
+        except (OSError, ValueError) as error:
+            errors.append(f"{code} {year}: {str(error)[:100]}")
+            continue
+        candidates.extend(q for q, _ in records.values() if q["id"] not in known and distinct(q, questions))
+    queue["playerSourceErrors"] = errors
+    result = []
+    history = [*questions, *(d["question"] for d in queue["drafts"] if not queue_issue(d))]
+    topics = Counter(q["topic"].split("-players-")[-1] for q in history if game.player_record(q))
+    competitions = Counter(game.topic_family(q["topic"]) for q in history if game.player_record(q))
+    editions_used = Counter()
+
+    def rank(item):
+        rule = item["topic"].split("-players-")[-1]
+        family = game.topic_family(item["topic"])
+        return (topics[rule], editions_used[family, item["scopeNote"]], competitions[family],
+                -int(item["scopeNote"][:4]), item["id"])
+    while candidates and len(result) < limit:
+        item = min(candidates, key=rank)
+        candidates.remove(item)
+        if distinct(item, result):
+            result.append(item)
+            topics[item["topic"].split("-players-")[-1]] += 1
+            family = game.topic_family(item["topic"])
+            competitions[family] += 1
+            editions_used[family, item["scopeNote"]] += 1
+    return result
+
+
+def player_supply(questions, snapshots, queue):
+    """Count distinct unseen player pools, keeping review drafts separate from live stock."""
+    used = {game.answer_set(q) for pair in snapshots.values() for q in pair}
+    live = {game.answer_set(q) for q in questions if game.player_record(q)} - used
+    pending = {game.answer_set(d["question"]) for d in queue["drafts"]
+               if game.player_record(d["question"]) and not queue_issue(d)} - used - live
+    return len(live), len(pending)
+
+
+def stage_players(questions, snapshots, queue, writer, today, checkpoint):
+    """Prepare a review batch only. The worker never imports player drafts."""
+    live, pending = player_supply(questions, snapshots, queue)
+    missing = TARGET["football"] - live - pending
+    if missing <= 0:
+        return
+    pages = {}
+    if "playerBatch" not in queue:
+        queue["playerBatch"] = player_batch(questions, queue, pages, today, min(missing, BATCH))
+        checkpoint()
+    batch = queue["playerBatch"]
+    if not batch:
+        queue.pop("playerBatch")
+        raise ValueError("No new complete player records in this pass.")
+    held = []
+    drafts = draft_batch(batch, pages, writer, held=held)
+    existing = [*questions, *(d["question"] for d in queue["drafts"] if not queue_issue(d))]
+    for draft in drafts:
+        issue = queue_issue(draft)
+        if not issue and not distinct(draft["question"], existing):
+            issue = "Player list already covered."
+        if issue:
+            held.append({"id": draft["question"]["id"], "reason": issue})
+        else:
+            queue["drafts"].append(draft)
+            existing.append(draft["question"])
+    queue.setdefault("held", []).extend(held)
+    queue.pop("playerBatch")
+    checkpoint()
 
 
 def eligible(draft, pages):
@@ -239,6 +327,8 @@ def report_status(path, questions, snapshots, start, queue, error):
               "approved": len(questions), "failures": failures, "held": len(held),
               "recentApprovals": queue.get("recentApprovals", [])[-12:],
               "lastError": error["reason"] if error else None}
+    live, pending = player_supply(questions, snapshots, queue)
+    status["players"] = {"fresh": live, "awaitingReview": pending, "target": TARGET["football"]}
     path = path.with_name("challenge-status.json")
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -247,7 +337,7 @@ def report_status(path, questions, snapshots, start, queue, error):
         error["failures"] = failures
 
 
-def maintain(database, path, writer):
+def maintain(database, path, writer, *, review_players=False):
     """Resume one small batch, recheck sources and publish passing lists in one transaction."""
     with queue_lock(path):
         queue = load_queue(path)
@@ -259,6 +349,13 @@ def maintain(database, path, writer):
             questions = game.approved_questions(conn)
             counts = fresh_counts(questions, snapshots)
             error = None
+            def checkpointed(role, prompt, schema):
+                key = hashlib.sha256(prompt.encode()).hexdigest()
+                responses = queue.setdefault("responses", {})
+                if key not in responses:
+                    responses[key] = writer(role, prompt, schema)
+                    save_queue(path, queue)
+                return responses[key]
             try:
                 # Recover checked results for older worker publications outside the signed launch bank.
                 missing = {q["id"] for q in questions
@@ -275,14 +372,6 @@ def maintain(database, path, writer):
                     batch = queue["batch"]
                     if batch:
                         held = []
-                        def checkpointed(role, prompt, schema):
-                            import hashlib
-                            key = hashlib.sha256(prompt.encode()).hexdigest()
-                            responses = queue.setdefault("responses", {})
-                            if key not in responses:
-                                responses[key] = writer(role, prompt, schema)
-                                save_queue(path, queue)
-                            return responses[key]
                         drafts = draft_batch(batch, pages, checkpointed, held=held)
                         with conn:
                             conn.execute("BEGIN IMMEDIATE")
@@ -300,6 +389,9 @@ def maintain(database, path, writer):
                     else:
                         error = {"kind": "source", "reason": "No new complete football records in this pass."}
                     queue.pop("batch", None)
+                    queue.pop("responses", None)
+                elif review_players:
+                    stage_players(questions, snapshots, queue, checkpointed, today, lambda: save_queue(path, queue))
                     queue.pop("responses", None)
             except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
                 error = {"kind": "service", "reason": str(exc)[:180]}

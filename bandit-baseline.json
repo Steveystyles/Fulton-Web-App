@@ -46,6 +46,7 @@
     "tools/maintain_discovery_bank.py",
     "tools/maintain_list_research.py",
     "tools/openai_quiz_finetune.py",
+    "tools/player_archive.py",
     "tools/preview_builtin_difficulty.py",
     "tools/reassess_builtin_bank.py",
     "tools/reassess_challenge_difficulty.py",

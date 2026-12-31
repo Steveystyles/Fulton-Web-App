@@ -352,6 +352,9 @@ def compare_names(names, expected, scope):
 
 
 def verify_football(item, pages):
+    if item.get("id", "").startswith("ai-player-"):
+        from tools.player_archive import reconstruct
+        return reconstruct(item, pages)
     if item.get("id", "").startswith("ai-archive-"):
         from tools.football_archive import reconstruct
         return reconstruct(item, pages)
