@@ -587,6 +587,47 @@ def solution_explanation(conn, item):
     return explanation if explanation != LEGACY_EXPLANATION else None
 
 
+def solution(conn, item, level, found):
+    result = {"level": level, **question_text(item), "source": item["source"],
+              "answers": [answer["name"] for answer in item["answers"]],
+              "found": [item["answers"][index]["name"] for index in found]}
+    if item.get("sources"):
+        result["sources"] = item["sources"]
+    explanation = solution_explanation(conn, item)
+    if explanation:
+        result["explanation"] = explanation
+    return result
+
+
+def previous_solutions(conn, user_id, day, questions):
+    """Use each level's last attempt, even if the player never pressed Finish."""
+    rows = conn.execute(
+        """WITH attempts AS (
+               SELECT level, MAX(game_date) AS played
+               FROM daily_challenge_player_days
+               WHERE user_id = ? AND started = 1 AND game_date < ?
+               GROUP BY level
+           )
+           SELECT p.level, p.game_date, d.questions_json
+           FROM attempts a
+           JOIN daily_challenge_player_days p ON p.level = a.level AND p.game_date = a.played
+           JOIN daily_challenge_days d ON d.game_date = p.question_date
+           WHERE p.user_id = ? ORDER BY p.level""", (user_id, day, user_id))
+    previous = []
+    current_answers = {answer_set(item) for item in questions}
+    for level, played, raw in rows:
+        item = json.loads(raw)[level]
+        # A small bank can repeat a question. Never reveal a current answer pool.
+        if answer_set(item) in current_answers or any(item["id"] == current["id"] for current in questions):
+            continue
+        found = [row[0] for row in conn.execute(
+            """SELECT answer_index FROM daily_challenge_answers
+               WHERE user_id = ? AND game_date = ? AND level = ? ORDER BY rowid""",
+            (user_id, played, level))]
+        previous.append(dict(solution(conn, item, level, found), date=played))
+    return previous
+
+
 def payload(conn, user_id, day):
     questions = player_questions(conn, user_id, day)
     started = {row[0] for row in conn.execute(
@@ -622,12 +663,12 @@ def payload(conn, user_id, day):
     result["questions"] = available
     result["question"] = available[0] if available else None
     if active is None or any(questions[i].get("mode") == "pool" for i in statuses):
-        result["solutions"] = [{"level": i, **question_text(q), "status": statuses[i],
-                                "answers": [a["name"] for a in q["answers"]], "source": q["source"],
-                                "found": [q["answers"][j]["name"] for j in found[i]],
-                                **({"sources": q["sources"]} if q.get("sources") else {}),
-                                **({"explanation": explanation} if (explanation := solution_explanation(conn, q)) else {})}
+        result["solutions"] = [dict(solution(conn, q, i, found[i]), status=statuses[i])
                                for i, q in enumerate(questions) if i in statuses]
+    if per_answer and len(questions) == len(ACTIVE_TIERS):
+        previous = previous_solutions(conn, user_id, day, questions)
+        if previous:
+            result["previousSolutions"] = previous
     return result
 
 

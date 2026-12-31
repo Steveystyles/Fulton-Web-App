@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type DailyChallenge } from "../lib/api";
+import { api, type ChallengeSolution, type DailyChallenge } from "../lib/api";
 import { actionClass, secondaryClass, DailyJourney } from "../components/DailyJourney";
+
+function displayDate(date: string) {
+  return new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
 
 export function DailyChallengePage() {
   const [game, setGame] = useState<DailyChallenge>();
@@ -69,14 +73,16 @@ export function DailyChallengePage() {
 
   const pool = question?.mode === "pool";
 
-  const results = game.solutions?.filter(solution => game.completed || !weighted || solution.level === current).map(solution => {
-    const index = solution.level ?? game.solutions!.indexOf(solution);
+  const solutionCard = (solution: ChallengeSolution, played?: string) => {
+    const index = solution.level;
+    const level = game.levels[index];
     const missed = solution.answers.filter(name => !solution.found.includes(name));
     const sources = Array.from(new Set([solution.source, ...(solution.sources ?? []).map(s => s.url)]));
     return <article key={index} className="space-y-2 rounded-2xl border border-slate-200 p-4">
-      <div className="flex justify-between text-sm font-black">
-        <span>{game.levels[index].title} · {solution.found.length}/{solution.answers.length} found</span>
-        <span>{game.levels[index].earned} {game.levels[index].earned === 1 ? "pt" : "pts"}</span>
+      <div className="flex flex-wrap justify-between gap-1 text-sm font-black">
+        <span>{level.title} · {solution.found.length}/{solution.answers.length} found</span>
+        {played ? <time dateTime={played}>{displayDate(played)}</time> :
+          <span>{level.earned} {level.earned === 1 ? "pt" : "pts"}</span>}
       </div>
       <div>
         <h3 className="text-balance text-lg font-black leading-snug">{solution.prompt}</h3>
@@ -91,13 +97,15 @@ export function DailyChallengePage() {
           <a key={url} className="font-bold underline saints-focus" href={url} target="_blank" rel="noreferrer">Source {i + 1}</a>)}</div>
       </details>
     </article>;
-  });
+  };
+  const results = game.solutions?.filter(solution => game.completed || !weighted || solution.level === current)
+    .map(solution => solutionCard(solution));
   return <section className="mx-auto max-w-lg space-y-3 rounded-3xl bg-white p-4 text-slate-950 shadow-xl">
     <header className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h1 className="text-2xl font-black tracking-tight">Name as Many</h1>
         <time dateTime={game.date} className="text-sm font-semibold text-slate-500">
-          {new Date(game.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}
+          {displayDate(game.date)}
         </time>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-1">
@@ -160,5 +168,9 @@ export function DailyChallengePage() {
       {results}
       <DailyJourney current="challenge" summary={`Fulton's Name as Many ${game.date} · ${game.score}/${game.maxScore ?? 10} points`} />
     </div>}
+    {!!game.previousSolutions?.length && <details key={game.date} className="space-y-2 border-t border-slate-200">
+      <summary className="saints-focus cursor-pointer py-3 text-sm font-bold text-slate-700">Previous answers</summary>
+      {game.previousSolutions.map(previous => solutionCard(previous, previous.date))}
+    </details>}
   </section>;
 }

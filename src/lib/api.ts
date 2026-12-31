@@ -391,13 +391,19 @@ export type AuthResponse = {
   user: User;
 };
 
+export type ChallengeSolution = {
+  level: number; prompt: string; scopeNote?: string; found: string[]; answers: string[];
+  source: string; explanation?: string; sources?: Array<{ answer: string; url: string }>;
+};
+
 export type DailyChallenge = {
   scoring: "per-answer" | "per-level"; maxScore: number; leagueScore: number;
   questions: NonNullable<DailyChallenge["question"]>[];
   date: string; completed: boolean; score: number;
   levels: Array<{ title: string; required: number; points: number; earned: number; count: number; started: boolean; status: "active" | "available" | "locked" | "completed" | "skipped" }>;
   question: { id: string; mode: "target" | "pool"; prompt: string; scopeNote?: string; level: number; category: "football" | "general"; required: number; accepted: string[] } | null;
-  solutions?: Array<{ level: number; prompt: string; scopeNote?: string; found: string[]; status: "completed" | "skipped"; answers: string[]; source: string; explanation?: string; sources?: Array<{ answer: string; url: string }> }>;
+  solutions?: Array<ChallengeSolution & { status: "completed" | "skipped" }>;
+  previousSolutions?: Array<ChallengeSolution & { date: string }>;
   feedback?: "correct" | "incorrect" | "duplicate";
 };
 

@@ -157,6 +157,39 @@ class DailyChallengeTests(unittest.TestCase):
         self.assertEqual(challenge.player_questions(self.db, 1, "2027-01-04"), second)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM daily_challenge_queue").fetchone()[0], 2)
 
+    def test_previous_answers_are_private_and_follow_each_levels_last_attempt(self):
+        start = challenge.player_questions(self.db, 1, self.day)
+        state = challenge.submit(self.db, 1, self.day, challenge.public_id(self.day, start[1]), "Incorrect guess")
+        self.assertNotIn("previousSolutions", state)
+        self.assertNotIn("solutions", state)
+        next_day = "2026-12-22"
+        state = challenge.payload(self.db, 1, next_day)
+        previous, = state["previousSolutions"]
+        self.assertEqual((previous["level"], previous["date"], previous["found"]), (1, self.day, []))
+        self.assertEqual(previous["answers"], [a["name"] for a in start[1]["answers"]])
+        self.assertEqual(previous["prompt"], challenge.question_text(start[1])["prompt"])
+        self.assertEqual(state["score"], 0)
+        self.assertNotIn("previousSolutions", challenge.payload(self.db, 2, next_day))
+        easy = state["questions"][0]
+        name = start[0]["answers"][0]["name"]
+        challenge.submit(self.db, 1, next_day, easy["id"], name)
+        challenge.payload(self.db, 1, "2026-12-23")
+        later = challenge.payload(self.db, 1, "2027-01-04")
+        easy_history, hard_history = later["previousSolutions"]
+        self.assertEqual((easy_history["date"], easy_history["found"]), (next_day, [name]))
+        self.assertEqual(hard_history, previous)
+        self.assertEqual(later["score"], 0)
+        self.assertNotIn("solutions", later)
+
+    def test_previous_answers_hide_a_repeated_current_pool(self):
+        start = challenge.player_questions(self.db, 1, self.day)
+        challenge.finish(self.db, 1, self.day, challenge.public_id(self.day, start[1]))
+        next_day = "2026-12-22"
+        self.db.execute("INSERT INTO daily_challenge_days VALUES (?, ?)", (next_day, json.dumps(start)))
+        state = challenge.payload(self.db, 1, next_day)
+        self.assertNotIn("previousSolutions", state)
+        self.assertNotIn("solutions", state)
+
     def test_mixed_round_scores_use_the_players_own_answer_counts(self):
         start = challenge.player_questions(self.db, 1, self.day)
         challenge.finish(self.db, 1, self.day, challenge.public_id(self.day, start[0]))
