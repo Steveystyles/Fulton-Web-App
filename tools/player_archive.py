@@ -269,8 +269,8 @@ def career_records(code, year, pages):
 
 
 HEADINGS = {
-    "both-ends": "scored at both ends in the same match at the {competition}",
-    "both-ends-final": "scored at both ends in a {competition} final",
+    "both-ends": "scored a goal and an own goal in the same match at the {competition}",
+    "both-ends-final": "scored a goal and an own goal in a {competition} final",
     "final-hat-trick": "scored a hat-trick in a {competition} final",
     "four-editions": "scored at four or more men's World Cups",
     "two-finals": "scored in two different {competition} finals",
@@ -281,7 +281,7 @@ HEADINGS = {
     "losing-brace": "scored at least twice and still lost in the Premier League",
     "draw-brace": "scored at least twice in a Premier League draw",
     "short-brace": "scored at least twice in a Premier League game despite playing fewer than 45 minutes",
-    "own-goal": "scored at both ends in the same Premier League game",
+    "own-goal": "scored a goal and an own goal in the same Premier League match",
     "two-clubs": "scored for two different clubs in the same Premier League season",
     "big-brace": "scored at least twice in a Premier League match against Arsenal, Liverpool, Manchester City or Manchester United",
     "brace": "scored at least twice in one match at the {competition}",

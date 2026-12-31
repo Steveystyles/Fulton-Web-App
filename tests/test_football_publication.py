@@ -124,6 +124,10 @@ class FootballPublicationTests(unittest.TestCase):
             single, _ = records["ai-player-WC-2022-career-both-ends-final"]
             self.assertEqual(single["format"], "single")
             self.assertEqual(single["answers"][0]["name"], "Alex Smith")
+            self.assertEqual(game.question_text(single)["prompt"],
+                             "The only player who scored a goal and an own goal in a men’s World Cup final")
+            self.assertIn("a goal and an own goal in the same match",
+                          records["ai-player-WC-2022-career-both-ends"][0]["prompt"])
             with self.assertRaisesRegex(ValueError, "Incomplete tournament"):
                 player_archive.candidates("WC", 2022, {results: pages[results].split("2022")[0],
                                                       goals: pages[goals]}, career=True)
