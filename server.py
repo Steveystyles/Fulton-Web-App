@@ -5246,7 +5246,7 @@ def run() -> None:
             while True:
                 last_error = None
                 try:
-                    last_error = maintain(DEFAULT_DATABASE, DEFAULT_QUEUE, writer)
+                    last_error = maintain(DEFAULT_DATABASE, DEFAULT_QUEUE, writer, review_players=True)
                     if last_error:
                         safe_log("Daily Challenge maintenance recorded a candidate, source or provider error.")
                 except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:

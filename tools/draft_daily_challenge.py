@@ -467,6 +467,24 @@ def review_issue(draft, *, ignore_difficulty=False, allow_missing_fact_check=Fal
                     or check.get("checkedAnswers") != question["required"]):
                 return "Both published sources need a current list check."
             return difficulty_issue
+        if question["id"].startswith("ai-player-"):
+            from tools.player_archive import KIND, source_urls
+            match = re.fullmatch(r"ai-player-(PL|WC|EU)-(\d{4})-[a-z-]+", question["id"])
+            if not match or not challenge.is_list_question(question) or not challenge.player_record(question):
+                return "Invalid player archive identity."
+            source, results = source_urls(match[1], int(match[2]))
+            check = draft.get("factCheck", {})
+            if not check and allow_missing_fact_check:
+                return difficulty_issue
+            records = check.get("records", {})
+            names = [a["name"] for a in question["answers"]]
+            if (check.get("kind") != KIND or check.get("passed") is not True
+                    or check.get("source") != source or question["source"] != source
+                    or check.get("corroborationSource") != results or check.get("checkedAnswers") != len(names)
+                    or set(records) != set(names) or question.get("explanation") != "\n".join(records[n] for n in names)
+                    or question.get("sources") != [{"answer": n, "url": results} for n in names]):
+                return "Each player needs a checked match record and explanation."
+            return difficulty_issue
         if question["id"].startswith("ai-archive-"):
             from tools.football_archive import source_url
             match = re.fullmatch(r"ai-archive-(E0|E1|SC0|CL|EU|WC)-(\d{4})-([a-z0-9-]+)", question["id"])
