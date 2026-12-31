@@ -185,6 +185,24 @@ def player_supply(questions, snapshots, queue):
 
 def stage_players(questions, snapshots, queue, writer, today, checkpoint):
     """Prepare a review batch only. The worker never imports player drafts."""
+    pages = {}
+    # Keep the original reviews for audit and recheck ambiguous wording before further drafting.
+    rewrites = [d for d in queue["drafts"] if d["question"]["id"].startswith(player_archive.PREFIX)
+                and "at both ends" in d["question"]["prompt"].casefold()]
+    if rewrites and "playerBatch" not in queue:
+        batch = []
+        for draft in rewrites:
+            key = draft["question"]["id"]
+            _, _, code, year, rule = key.split("-", 4)
+            records = player_archive.candidates(code, int(year), pages, career=rule.startswith("career-"))
+            item, check = records[key]
+            if check != draft["factCheck"] or item["answers"] != draft["question"]["answers"]:
+                raise ValueError("The player record changed during the wording review.")
+            batch.append(item)
+        queue["playerBatch"] = batch
+        queue.setdefault("supersededPlayerDrafts", []).extend(rewrites)
+        queue["drafts"] = [d for d in queue["drafts"] if d not in rewrites]
+        checkpoint()
     # Preserve the original trial for audit, outside the pending review list.
     retired = [d for d in queue["drafts"] if d["question"]["id"].startswith(player_archive.PREFIX)
                and "-career-" not in d["question"]["id"] and not d["question"]["topic"].endswith(CLUB_FEATS)]
@@ -194,9 +212,8 @@ def stage_players(questions, snapshots, queue, writer, today, checkpoint):
         checkpoint()
     live, pending = player_supply(questions, snapshots, queue)
     missing = TARGET["football"] - live - pending
-    if missing <= 0:
+    if missing <= 0 and "playerBatch" not in queue:
         return
-    pages = {}
     if "playerBatch" not in queue:
         queue["playerBatch"] = player_batch(questions, queue, pages, today, min(missing, BATCH))
         checkpoint()
