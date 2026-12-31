@@ -216,7 +216,8 @@ def next_batch(questions, queue, pages, start, counts):
         topic = item["topic"]
         easy = topic.endswith(("top-four", "quarterfinals", "semifinals", "unbeaten"))
         preferred = easy if target == 0 else not easy
-        return (not preferred, topics[topic], -int(item["scopeNote"][:4]))
+        return (not preferred, game.hard_result_priority(item) if target == 2 else 0,
+                topics[topic], -int(item["scopeNote"][:4]))
     result = []
     while candidates and len(result) < BATCH:
         item = min(candidates, key=priority)

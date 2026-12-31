@@ -231,6 +231,18 @@ def player_record(item):
     return bool(re.search(r"\b(?:players?|footballers?|scorers?)\b", item.get("prompt", ""), re.I))
 
 
+def hard_result_priority(item):
+    """Prefer decisive moments and unusual feats over routine league results."""
+    topic = item["topic"]
+    if topic.endswith(("-shootouts", "-both", "-away", "-high-draw")) or "-double" in topic:
+        return 0
+    if ("-beat-" in topic or ("-away-" in topic and not topic.endswith("-away-thrashing"))
+            or topic.endswith(("-losses", "-points", "-last16", "-relegation",
+                               "league-goals", "championship-goals", "premier-goals"))):
+        return 2
+    return 1
+
+
 def remember_round(recent, day, questions):
     for item in questions:
         recent[item["id"]] = day
@@ -238,8 +250,11 @@ def remember_round(recent, day, questions):
             recent[answer_set(item)] = day
         if item.get("format") == "single":
             recent["last-single"] = day
-        if item.get("level") in (1, 2, 3) and player_record(item):
-            recent["last-player-record"] = day
+        if item.get("level") in (1, 2, 3):
+            if player_record(item):
+                recent["last-player-record"] = day
+            if item.get("topic"):
+                recent["hard-family:" + topic_family(item["topic"])] = day
         if item.get("topic"):
             recent["topic:" + item["topic"]] = day
 
@@ -252,7 +267,8 @@ def select_questions(day, recent, extra=(), *, builtins=None):
     rng = random.Random("daily-challenge-v1:" + day)
     single_cutoff = (date.fromisoformat(day) - timedelta(days=7)).isoformat()
     recent_single = recent.get("last-single", "") > single_cutoff
-    record_due = recent.get("last-player-record", "") <= single_cutoff
+    record_cutoff = (date.fromisoformat(day) - timedelta(days=5)).isoformat()
+    record_due = recent.get("last-player-record", "") <= record_cutoff
     cutoff = (date.fromisoformat(day) - timedelta(days=30)).isoformat()
     def last_used(item):
         return max(recent.get(item["id"], ""), recent.get(answer_set(item), ""))
@@ -269,10 +285,15 @@ def select_questions(day, recent, extra=(), *, builtins=None):
         options = [q for q in pool if play_tier(q["level"]) == tier
                    and not (recent_single and q.get("format") == "single")]
         rng.shuffle(options)
-        # Give the more unusual player records a regular place in Hard.
-        options.sort(key=lambda q: (tier == 2 and record_due and not player_record(q), last_used(q),
-                                    recent.get("topic:" + q["topic"], ""),
-                                    -families[topic_family(q["topic"])]))
+        # Space player records and rotate competitions before revisiting routine results.
+        def priority(item):
+            family = topic_family(item["topic"])
+            hard = tier == 2
+            return (last_used(item), hard and player_record(item) != record_due,
+                    hard_result_priority(item) if hard else 0,
+                    recent.get("hard-family:" + family, "") if hard else "",
+                    recent.get("topic:" + item["topic"], ""), -families[family])
+        options.sort(key=priority)
         choices[level] = options
 
     # Choose the most constrained levels first so a broad question cannot block
@@ -299,11 +320,10 @@ def select_questions(day, recent, extra=(), *, builtins=None):
                 return True
             del selected[level]
         return False
-    # If all the player records have been played, give a rested record a
-    # chance before falling back to a run of club results.
+    # Use every available fresh pairing before repeating a rested player record.
     if not any(choose(0, set(), set(), False, fresh, required, require_record=record)
                for fresh, required, record in ((True, due, False), (True, set(), record_due),
-                                               (False, set(), record_due), (True, set(), False),
+                                               (True, set(), False), (False, set(), record_due),
                                                (False, set(), False))):
         # Small preview fixtures and the legacy offline bank can have fewer
         # than 30 questions per level. Production uses the verified bank only.
