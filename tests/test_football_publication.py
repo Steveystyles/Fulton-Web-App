@@ -105,6 +105,34 @@ class FootballPublicationTests(unittest.TestCase):
         self.assertEqual(lists["shootouts"], {"Morocco", "Portugal"})
         self.assertEqual(lists["clean-sheets"], {"Morocco", "Spain", "Portugal", "England"})
 
+    def test_shared_clubs_require_a_match_appearance_for_each_club(self):
+        seasons, lineups = player_archive.source_urls("PL", 1992, career=True)
+        matches = player_archive.PL_HISTORY + "matches.csv"
+        pages = {
+            seasons: "season,player_id,player,club,appearances\n",
+            lineups: "match_id,player_id,side\n",
+            matches: "match_id,season,home,away\n",
+        }
+        clubs = ["Arsenal", "Tottenham Hotspur", *[f"Club {i}" for i in range(20)]]
+        for home in clubs:
+            for away in clubs:
+                if home != away:
+                    pages[matches] += f"{home}-{away},1992–93,{home},{away}\n"
+        for player, name in (("1", "Alex Smith"), ("2", "Jack Smith"), ("3", "David Jones")):
+            for club in clubs[:2]:
+                played = player != "3" or club == "Arsenal"
+                pages[seasons] += f"1992–93,{player},{name},{club},{int(played)}\n"
+                if played:
+                    pages[lineups] += f"{club}-Club 0,{player},H\n"
+        with patch.object(player_archive, "PL_LAST_SEASON", 1992):
+            rows, names = player_archive.club_appearances(1992, pages)
+            self.assertEqual(set(rows["Arsenal"]) & set(rows["Tottenham Hotspur"]), {"1", "2"})
+            self.assertEqual(names["3"], "David Jones")
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                player_archive.club_appearances(1992, {**pages, lineups: pages[lineups].rsplit("\n", 2)[0]})
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                player_archive.club_appearances(1992, {**pages, lineups: pages[lineups] + "Arsenal-Club 0,1,H\n"})
+
     def test_career_records_check_every_edition_and_exclude_shootouts(self):
         goals, results = player_archive.source_urls("WC", 2022)
         pages = {results: "date,home_team,away_team,home_score,away_score,tournament\n",
