@@ -9,7 +9,7 @@ from unittest.mock import patch
 import daily_challenge as game
 from tools import football_archive as archive
 from tools import football_publication as publication
-from tools import player_archive
+from tools import player_archive, scottish_records
 
 
 class FootballPublicationTests(unittest.TestCase):
@@ -160,6 +160,18 @@ class FootballPublicationTests(unittest.TestCase):
                 player_archive.candidates("WC", 2022, {results: pages[results].split("2022")[0],
                                                       goals: pages[goals]}, career=True)
 
+    def test_st_mirren_europe_counts_both_legs_and_excludes_winning_ties(self):
+        def match(club, venue, score):
+            cells = ["01/08/2024", venue, "UEFA Conference League", club, "Country", "L", score]
+            return "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+
+        rows = [match(f"Club {i}", venue, score) for i in range(9)
+                for venue, score in (("Home", "1-0"), ("Away", "0-2" if i == 0 else "0-0"))]
+        results = scottish_records.european_opponents({scottish_records.EUROPE: "".join(rows)})
+        self.assertEqual(results, {"Club 0": "2024 · Club 0 won 2–1 on aggregate"})
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            scottish_records.european_opponents({scottish_records.EUROPE: "".join(rows[:-1])})
+
     def test_player_questions_are_reconstructed_and_held_for_review(self):
         goals, results = player_archive.source_urls("EU", 2012)
         pages = {results: "date,home_team,away_team,home_score,away_score,tournament\n",
@@ -187,6 +199,7 @@ class FootballPublicationTests(unittest.TestCase):
             return {"items": [{"id": "1", "level": "Hard", "reason": "Unfamiliar tournament scorers."}]}
 
         with patch.object(publication, "fresh_counts", return_value={0: 40, 2: 40}), \
+                patch.object(scottish_records, "candidates", return_value={}), \
                 patch.object(publication, "player_batch", return_value=[item]), \
                 patch.object(player_archive, "reconstruct", return_value=check), \
                 patch.object(publication, "coverage", return_value=40):

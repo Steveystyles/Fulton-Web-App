@@ -467,6 +467,24 @@ def review_issue(draft, *, ignore_difficulty=False, allow_missing_fact_check=Fal
                     or check.get("checkedAnswers") != question["required"]):
                 return "Both published sources need a current list check."
             return difficulty_issue
+        if question["id"].startswith("ai-scottish-"):
+            from tools.scottish_records import KIND, PREFIX, SOURCES
+            key = question["id"].removeprefix(PREFIX)
+            if key not in SOURCES or not challenge.is_list_question(question) or question["required"] > 8:
+                return "Invalid Scottish record."
+            check = draft.get("factCheck", {})
+            if not check and allow_missing_fact_check:
+                return difficulty_issue
+            records = check.get("records", {})
+            names = [a["name"] for a in question["answers"]]
+            sources = [question["source"], *sorted({s["url"] for s in question.get("sources", [])})]
+            if (check.get("kind") != KIND or check.get("passed") is not True
+                    or tuple(sources) != SOURCES[key] or check.get("source") != sources[0]
+                    or check.get("corroborationSource") != (sources[1] if len(sources) > 1 else None)
+                    or check.get("checkedAnswers") != len(names) or set(records) != set(names)
+                    or question.get("explanation") != "\n".join(records[n] for n in names)):
+                return "Scottish questions need complete checked records."
+            return difficulty_issue
         if question["id"].startswith("ai-player-"):
             from tools.player_archive import KIND, MAX_PLAYERS, source_urls
             match = re.fullmatch(r"ai-player-(PL|WC|EU)-(\d{4})-[a-z-]+", question["id"])

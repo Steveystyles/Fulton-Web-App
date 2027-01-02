@@ -59,6 +59,7 @@
     "tools/review_discovery_candidate.py",
     "tools/review_list_evidence.py",
     "tools/review_list_research.py",
+    "tools/scottish_records.py",
     "tools/search_football_sources.py",
     "tools/single_football_records.py",
     "tools/source_list_drafting.py",

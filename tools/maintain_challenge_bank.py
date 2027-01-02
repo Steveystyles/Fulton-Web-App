@@ -409,16 +409,17 @@ def write_review_report(path, queue, *, only_ready=False):
                 if check.get("corroborationSource"):
                     checked.extend([f"**Independent source:** <{check['corroborationSource']}>", ""])
                 records = check.get("records", {})
-                if records and check.get("kind") not in ("complete-match-archive", "complete-player-archive"):
+                if records and check.get("kind") not in ("complete-match-archive", "complete-player-archive",
+                                                         "complete-scottish-record"):
                     checked.extend(["**Recorded results**", ""])
                     for year, names in sorted(records.items(), key=lambda row: int(row[0])):
                         checked.append(f"- {markdown_text(year)}: {', '.join(markdown_text(name) for name in names)}")
                     checked.append("")
                 lines[-2:-2] = checked
-                if check.get("kind") in ("complete-match-archive", "complete-player-archive"):
+                if check.get("kind") in ("complete-match-archive", "complete-player-archive", "complete-scottish-record"):
                     checked.extend(["**Reconstructed results**", ""])
                     for name, detail in records.items():
-                        line = detail if check["kind"] == "complete-player-archive" else f"{name} · {detail}"
+                        line = f"{name} · {detail}" if check["kind"] == "complete-match-archive" else detail
                         checked.append(f"- {markdown_text(line)}")
                     checked.append("")
                 if check.get("kind") in {"ranked-source-table", "source-list-snapshot"}:
