@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 
 import daily_challenge as game
-from tools import football_archive as archive, player_archive
+from tools import football_archive as archive, player_archive, scottish_records
 from tools.challenge_difficulty import RUBRIC, count_based_reason, validate_assessment
 from tools.draft_daily_challenge import approve, digest
 from tools.maintain_challenge_bank import (ROOT, TARGET, answer_overlap, forecast, game_today, load_queue,
@@ -55,6 +55,8 @@ def draft_batch(records, pages, writer, *, held=None):
         item = dict(record, prompt=prompt)
         try:
             source = player_archive if item["id"].startswith(player_archive.PREFIX) else archive
+            if item["id"].startswith(scottish_records.PREFIX):
+                source = scottish_records
             check = source.reconstruct(item, pages)
         except ValueError as error:
             if held is not None:
@@ -103,9 +105,10 @@ def draft_batch(records, pages, writer, *, held=None):
                 held.append({"id": key, "reason": "Unique record needs a Hard rating."})
             continue
         item["level"] = game.LEVELS.index(game.play_label(assessment["level"]))
-        if check.get("kind") == player_archive.KIND:
+        if check.get("kind") in (player_archive.KIND, scottish_records.KIND):
             item["explanation"] = "\n".join(check["records"][a["name"]] for a in item["answers"])
-            item["sources"] = [{"answer": a["name"], "url": check["corroborationSource"]} for a in item["answers"]]
+            if check.get("corroborationSource"):
+                item["sources"] = [{"answer": a["name"], "url": check["corroborationSource"]} for a in item["answers"]]
         evidence = [{"answer": answer["name"], "sources": [{"source_url": item["source"],
                     "title": item["prompt"], "snippet": "Reconstructed from complete results",
                     "excerpt": check["records"][answer["name"]]}]} for answer in item["answers"]]
@@ -228,6 +231,16 @@ def stage_players(questions, snapshots, queue, writer, today, checkpoint):
         checkpoint()
     live, pending = player_supply(questions, snapshots, queue)
     missing = TARGET["football"] - live - pending
+    known = {q["id"] for q in questions}
+    known.update(d["question"]["id"] for d in queue["drafts"])
+    known.update(h["id"] for h in queue.get("held", []))
+    scottish = {scottish_records.PREFIX + key for key in scottish_records.SOURCES} - known
+    if "playerBatch" not in queue and scottish:
+        batch = [item for item, _ in scottish_records.candidates(pages).values()
+                 if item["id"] in scottish and distinct(item, questions)]
+        if batch:
+            queue["playerBatch"] = batch
+            checkpoint()
     if missing <= 0 and "playerBatch" not in queue:
         return
     if "playerBatch" not in queue:
